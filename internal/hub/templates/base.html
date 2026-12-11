@@ -2,6 +2,7 @@
 <html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Mainline Hub</title>
 <link rel="stylesheet" href="{{.RootPath}}assets/style.css">
 </head>
@@ -28,6 +29,7 @@
     <a href="{{.LangRoot}}review.html"   class="{{if eq .NavActive "review"}}active{{end}}">{{t .Lang "nav.review_queue"}}</a>
     <a href="{{.LangRoot}}files.html"    class="{{if eq .NavActive "files"}}active{{end}}">{{t .Lang "nav.files"}}</a>
     <a href="{{.LangRoot}}graph.html"    class="{{if eq .NavActive "graph"}}active{{end}}">{{t .Lang "nav.relationships"}}</a>
+    {{if .Architecture}}<a href="{{.LangRoot}}architecture.html" class="{{if eq .NavActive "architecture"}}active{{end}}">{{t .Lang "nav.architecture"}}</a>{{end}}
     <div class="navgroup">{{t .Lang "nav.data"}}</div>
     <a href="{{.RootPath}}data/intents.json" class="muted">data/intents.json</a>
     {{if .Source.RepoPath}}

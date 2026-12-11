@@ -1,0 +1,94 @@
+{{define "architecture"}}{{template "header" .}}
+<h1>{{t .Lang "nav.architecture"}}</h1>
+<p class="lead">{{t .Lang "arch.revision"}} <code>{{.Architecture.Snapshot.Commit}}</code></p>
+<nav class="architecture-nav" aria-label="{{t .Lang "nav.architecture"}}">
+  <a href="#code">{{t .Lang "arch.code"}}</a>
+  <a href="#team-design">{{t .Lang "arch.design"}}</a>
+  {{if .Architecture.Comparison}}<a href="#design-diff">{{t .Lang "arch.diff"}}</a>{{end}}
+</nav>
+<section id="code" class="architecture-section">
+  <h2>{{t .Lang "arch.code"}}</h2>
+  <p class="muted">{{t .Lang "arch.scan_scope"}}</p>
+  {{if .Architecture.Snapshot.SkippedGoFiles}}<p>{{t .Lang "arch.skipped"}} {{.Architecture.Snapshot.SkippedGoFiles}}</p>{{end}}
+  {{$page := .}}
+  <div class="architecture-grid">
+  {{range .Architecture.Snapshot.Code.Nodes}}
+    <details class="architecture-component" id="{{archAnchor "code" .ID}}">
+      <summary><strong>{{.Name}}</strong> <span class="muted">· {{len .Files}} {{t $page.Lang "arch.files"}}</span></summary>
+      <ul>{{range .Files}}<li><code>{{.}}</code></li>{{end}}</ul>
+    </details>
+  {{end}}
+  </div>
+  <h3>{{t .Lang "arch.imports"}}</h3>
+  <ul class="architecture-edges">
+  {{range .Architecture.Snapshot.Code.Edges}}
+    <li><details>
+      <summary><span class="architecture-edge"><strong>{{.From}}</strong><span class="architecture-arrow">→</span><strong>{{.To}}</strong></span></summary>
+      <p>{{t $page.Lang "arch.import_evidence"}}</p>
+      <ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>
+      <p><a href="#{{archAnchor "code" .From}}">{{.From}}</a> · <a href="#{{archAnchor "code" .To}}">{{.To}}</a></p>
+    </details></li>
+  {{else}}<li>{{t .Lang "arch.no_imports"}}</li>{{end}}
+  </ul>
+</section>
+
+<section id="team-design" class="architecture-section">
+  <h2>{{t .Lang "arch.design"}}</h2>
+  <p class="muted">{{t .Lang "arch.authored"}} <code>.mainline/architecture.json</code></p>
+  {{if .Architecture.Snapshot.HasDesign}}
+  <div class="architecture-grid">
+  {{range .Architecture.Snapshot.Design.Nodes}}
+    <article class="architecture-component" id="{{archAnchor "design" .ID}}">
+      <h3>{{.Name}}</h3>
+      {{if .Description}}<p>{{.Description}}</p>{{end}}
+      {{if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+      {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+    </article>
+  {{end}}
+  </div>
+  <ul class="architecture-edges">
+  {{range .Architecture.Snapshot.Design.Edges}}
+    <li class="architecture-component">
+      <p class="architecture-edge"><a href="#{{archAnchor "design" .From}}">{{archName $page.Architecture.Snapshot.Design .From}}</a><span class="architecture-arrow">{{.Label}} →</span><a href="#{{archAnchor "design" .To}}">{{archName $page.Architecture.Snapshot.Design .To}}</a></p>
+      {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+      {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+    </li>
+  {{end}}
+  </ul>
+  {{else}}
+  <p>{{t .Lang "arch.no_design"}}</p>
+  {{end}}
+</section>
+
+{{with .Architecture.Comparison}}
+<section id="design-diff" class="architecture-section">
+  <h2>{{t $page.Lang "arch.diff"}}</h2>
+  <p class="muted">{{t $page.Lang "arch.base"}} <code>{{.Commit}}</code></p>
+  {{if .Added}}<h3>{{t $page.Lang "arch.added"}}</h3><ul>{{range .Added}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Removed}}<h3>{{t $page.Lang "arch.removed"}}</h3><ul>{{range .Removed}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Updated}}<h3>{{t $page.Lang "arch.updated"}}</h3><ul>{{range .Updated}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if not (or .Added .Removed .Updated)}}<p>{{t $page.Lang "arch.no_diff"}}</p>{{end}}
+</section>
+{{end}}
+{{template "footer" .}}{{end}}
+
+{{define "architecture-impact-graph"}}
+{{$view := .}}
+<ul class="architecture-impact-components">
+{{range .Graph.Nodes}}
+  <li>{{if .Direct}}<strong>{{.Name}}</strong> · {{t $view.Lang "arch.changed"}}{{else}}{{.Name}}{{end}}
+  {{with archDecision $view.Intents .Intent}}· <a href="{{.ID}}.html#decisions">{{t $view.Lang "arch.decisions"}}</a>{{end}}</li>
+{{end}}
+</ul>
+{{if .Graph.Edges}}
+<ul class="architecture-edges">
+{{range .Graph.Edges}}
+  <li><details>
+    <summary class="architecture-edge"><strong>{{archName $view.Graph .From}}</strong><span class="architecture-arrow">{{if eq .Label "go-import"}}{{t $view.Lang "arch.import_label"}}{{else}}{{.Label}}{{end}} →</span><strong>{{archName $view.Graph .To}}</strong></summary>
+    {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    {{with archDecision $view.Intents .Intent}}<p><a href="{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+  </details></li>
+{{end}}
+</ul>
+{{end}}
+{{end}}

@@ -26,6 +26,16 @@
   {{if .Why}}<div><span class="summary-label">Why</span><p>{{.Why}}</p></div>{{end}}
 </section>
 
+{{if or $.CodeImpact.Nodes $.DesignImpact.Nodes}}
+<section class="architecture-impact">
+  <h2>{{t $.Lang "arch.impact"}}</h2>
+  <p class="muted">{{t $.Lang "arch.impact_scope"}} <a href="../architecture.html"><code>{{shortCommit $.Architecture.Snapshot.Commit}}</code></a></p>
+  {{if $.DesignImpact.Nodes}}<h3>{{t $.Lang "arch.design"}}</h3>{{template "architecture-impact-graph" (archImpact $.DesignImpact $)}}{{end}}
+  {{if $.CodeImpact.Nodes}}<h3>{{t $.Lang "arch.code"}}</h3>{{template "architecture-impact-graph" (archImpact $.CodeImpact $)}}{{end}}
+  {{if .Decisions}}<a href="#decisions">{{t $.Lang "arch.decisions"}}</a>{{end}}
+</section>
+{{end}}
+
 {{if .Turns}}
 <section class="timeline"><h2>Timeline</h2>
 <ol class="turn-list">
@@ -39,7 +49,7 @@
 {{end}}
 
 {{if .Decisions}}
-<section><h2>Decisions</h2>
+<section id="decisions"><h2>Decisions</h2>
 <div class="decision-list">
 {{range .Decisions}}<article class="decision">
   <div class="decision-point">{{.Point}}</div>

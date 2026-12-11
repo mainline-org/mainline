@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mainline-org/mainline/internal/domain"
+	"github.com/mainline-org/mainline/internal/gitops"
 	"github.com/mainline-org/mainline/internal/storage"
 )
 
@@ -21,10 +22,12 @@ import (
 // renders the partial-data wording on coverage cards / page rather
 // than fake zero counts.
 type ExportOptions struct {
-	OutputDir     string
-	CoverageRows  []CoverageInputCommit
-	Source        HubSource
-	SiblingDrafts []HubWorktreeDraft
+	ArchitectureRef  string
+	ArchitectureBase string
+	OutputDir        string
+	CoverageRows     []CoverageInputCommit
+	Source           HubSource
+	SiblingDrafts    []HubWorktreeDraft
 	// ExternalContributions are explicit imported/inferred records
 	// such as merged fork PRs whose contributor did not publish an
 	// upstream-visible Mainline actor log. Hub displays them with
@@ -77,6 +80,21 @@ func Export(store *storage.Store, opts ExportOptions) (*ExportResult, error) {
 	}
 	enrichIntentsWithTurns(store, model)
 	model.Dashboard = buildDashboard(model)
+	if opts.ArchitectureRef != "" {
+		repo := gitops.NewFromRoot(model.Source.RepoPath)
+		snapshot, err := loadArchitecture(repo, opts.ArchitectureRef)
+		if err != nil {
+			return nil, fmt.Errorf("hub architecture: %w", err)
+		}
+		model.Architecture = &architectureView{Snapshot: snapshot}
+		if opts.ArchitectureBase != "" {
+			before, err := loadArchitecture(repo, opts.ArchitectureBase)
+			if err != nil {
+				return nil, fmt.Errorf("hub architecture comparison: %w", err)
+			}
+			model.Architecture.Comparison = compareArchitecture(before, snapshot)
+		}
+	}
 	if len(opts.CoverageRows) > 0 {
 		model.TeamHealth.Coverage = BuildCoverageSummary(opts.CoverageRows)
 		model.CoverageDetail = HubCoverageDetail{

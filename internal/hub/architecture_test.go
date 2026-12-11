@@ -1,0 +1,114 @@
+package hub
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mainline-org/mainline/internal/gitops"
+)
+
+func TestArchitectureFromGitRevision(t *testing.T) {
+	root := t.TempDir()
+	git := gitops.NewFromRoot(root)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := git.Run(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(name, contents string) {
+		t.Helper()
+		filename := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filename, []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run("init", "-q")
+	run("config", "user.name", "Test")
+	run("config", "user.email", "test@example.com")
+	write("go.mod", "module example.com/architecture\n")
+	write("cmd/app/main.go", "package main\nimport _ \"example.com/architecture/internal/notes\"\n")
+	write("internal/notes/store.go", "package notes\n")
+	write("cmd/app/ignored_test.go", "package main\nimport _ \"example.com/architecture/internal/other\"\n")
+	write("internal/other/doc.go", "package other\n")
+	run("add", ".")
+	run("commit", "-qm", "code")
+	beforeCommit := run("rev-parse", "HEAD")
+	write(designPath, `{
+		"components": [
+			{"id":"app","name":"CLI","paths":["cmd/app"]},
+			{"id":"notes","name":"Notes","paths":["internal/notes"]}
+		],
+		"relationships": [{"from":"app","to":"notes","label":"records a pin"}]
+	}`)
+	run("add", ".")
+	run("commit", "-qm", "design")
+
+	// The exported design and scan come from Git, including when the
+	// corresponding working-tree file is invalid or unsaved.
+	write(designPath, "{")
+	write("cmd/app/main.go", "package main\n")
+	before, err := loadArchitecture(git, beforeCommit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := loadArchitecture(git, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.HasDesign || !after.HasDesign {
+		t.Fatalf("design mistakenly read across revisions: before=%v after=%v", before.HasDesign, after.HasDesign)
+	}
+	if len(after.Code.Edges) != 1 || after.Code.Edges[0].To != "internal/notes" ||
+		strings.Join(after.Code.Edges[0].Evidence, ",") != "cmd/app/main.go" {
+		t.Fatalf("unexpected import evidence: %+v", after.Code.Edges)
+	}
+	diff := compareArchitecture(before, after)
+	if len(diff.Added) != 3 || len(diff.Removed) != 0 || len(diff.Updated) != 0 {
+		t.Fatalf("unexpected design diff: %+v", diff)
+	}
+	code, design := architectureImpact(after, []string{"cmd/app/main.go"})
+	if len(code.Nodes) != 2 || len(code.Edges) != 1 || len(design.Nodes) != 2 || len(design.Edges) != 1 {
+		t.Fatalf("unexpected impact: code=%+v design=%+v", code, design)
+	}
+}
+
+func TestArchitectureLinksOnlyToAvailableDecisions(t *testing.T) {
+	tpl, err := buildTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pageCtx{
+		Lang: LangEN,
+		Architecture: &architectureView{Snapshot: architectureSnapshot{
+			HasDesign: true,
+			Design: architectureGraph{Nodes: []architectureNode{
+				{ID: "blank", Name: "Blank"},
+				{ID: "missing", Name: "Missing", Intent: "missing-intent"},
+				{ID: "empty", Name: "Empty", Intent: "empty-intent"},
+				{ID: "recorded", Name: "Recorded", Intent: "recorded-intent"},
+			}},
+		}},
+		KnownIntents: map[string]HubIntent{
+			"empty-intent":    {ID: "empty-intent"},
+			"recorded-intent": {ID: "recorded-intent", Decisions: []HubDecision{{Point: "Pin"}}},
+		},
+		IntentPrefix: "intents/",
+	}
+	var output strings.Builder
+	if err := tpl.ExecuteTemplate(&output, "architecture", ctx); err != nil {
+		t.Fatal(err)
+	}
+	if text := output.String(); strings.Count(text, ".html#decisions") != 1 ||
+		!strings.Contains(text, "intents/recorded-intent.html#decisions") {
+		t.Fatal("the team design must link only to an existing decision section")
+	}
+}
