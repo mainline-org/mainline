@@ -39,9 +39,14 @@ func TestArchitectureFromGitRevision(t *testing.T) {
 	write("internal/notes/store.go", "package notes\n")
 	write("cmd/app/ignored_test.go", "package main\nimport _ \"example.com/architecture/internal/other\"\n")
 	write("internal/other/doc.go", "package other\n")
+	write("internal/notes/generated.go", "package notes\n")
+	write("internal/notes/keep.go", "package notes\n")
+	write("build/out.go", "package build\n")
 	run("add", ".")
 	run("commit", "-qm", "code")
 	beforeCommit := run("rev-parse", "HEAD")
+	write(".gitignore", "/build/\n")
+	write("internal/notes/.gitignore", "*.go\n!store.go\n!keep.go\n")
 	write(designPath, `{
 		"components": [
 			{"id":"app","name":"CLI","paths":["cmd/app"]},
@@ -55,6 +60,7 @@ func TestArchitectureFromGitRevision(t *testing.T) {
 	// The exported design and scan come from Git, including when the
 	// corresponding working-tree file is invalid or unsaved.
 	write(designPath, "{")
+	write(".gitignore", "internal/\n")
 	write("cmd/app/main.go", "package main\n")
 	before, err := loadArchitecture(git, beforeCommit)
 	if err != nil {
@@ -66,6 +72,18 @@ func TestArchitectureFromGitRevision(t *testing.T) {
 	}
 	if before.HasDesign || !after.HasDesign {
 		t.Fatalf("design mistakenly read across revisions: before=%v after=%v", before.HasDesign, after.HasDesign)
+	}
+	for _, filename := range []string{"build/out.go", "internal/notes/generated.go"} {
+		if before.ignoredPaths[filename] || !after.ignoredPaths[filename] {
+			t.Fatalf("ignored tracked file should follow the committed revision: %s", filename)
+		}
+	}
+	if after.ignoredPaths["internal/notes/keep.go"] || after.ignoredPaths["internal/other/doc.go"] {
+		t.Fatal("the nested exception and unchanged sibling package should remain visible")
+	}
+	ignoredImpact, _ := architectureImpact(after, []string{"internal/notes/generated.go"})
+	if len(ignoredImpact.Nodes) != 0 {
+		t.Fatal("ignored files should not highlight an architecture component")
 	}
 	if len(after.Code.Edges) != 1 || after.Code.Edges[0].To != "internal/notes" ||
 		strings.Join(after.Code.Edges[0].Evidence, ",") != "cmd/app/main.go" {
@@ -159,7 +177,7 @@ func billWorkflow(ctx workflow.Context) {}
 		t.Fatalf("workflow implementation should map to the workflow only: %+v", impact)
 	}
 	overview := systemDiagram(graph, "system", 0)
-	if len(overview.Nodes) != 5 || len(overview.Edges) != 5 || len(overview.Groups) != 1 {
+	if len(overview.Nodes) != 5 || len(overview.Edges) != 4 || len(overview.Groups) != 1 {
 		t.Fatalf("diagram should deduplicate parallel connections: %+v", overview)
 	}
 }

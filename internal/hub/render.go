@@ -273,6 +273,14 @@ func buildTemplates() (*template.Template, error) {
 			return map[string]string{"URL": architectureSourceLink(page, commit, ref), "Ref": ref}
 		},
 		"edgeAnchor": func(edge architectureEdge) string { return architectureAnchor("relationship", edge.key()) },
+		"designEdgeAnchor": func(edge architectureEdge) string {
+			return architectureAnchor(diagramEdgeNamespace("design"), edge.key())
+		},
+		"designDiagram": func(page pageCtx) pageCtx {
+			page.SystemDiagram = systemDiagram(page.Architecture.Snapshot.Design, "design", 12)
+			page.SystemDiagramSource = "design"
+			return page
+		},
 		"changeRevision": func(view *architectureView, change architectureRelationshipChange) string {
 			if change.Status == "removed" {
 				return view.Comparison.Commit

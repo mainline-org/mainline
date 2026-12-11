@@ -2,6 +2,7 @@ package hub
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -11,6 +12,7 @@ type architectureDiagram struct {
 	Width  int
 	Height int
 	Groups []diagramGroup
+	Hidden int
 }
 
 type diagramGroup struct {
@@ -28,11 +30,13 @@ type diagramNode struct {
 }
 
 type diagramEdge struct {
-	Path    string
-	Label   string
-	Targets string
-	Anchor  string
-	Changed bool
+	Path           string
+	Label          string
+	Caption        string
+	LabelX, LabelY int
+	Targets        string
+	Anchor         string
+	Changed        bool
 }
 
 type architectureActivity struct {
@@ -42,13 +46,23 @@ type architectureActivity struct {
 }
 
 const diagramNodeWidth = 184
-const diagramNodeHeight = 56
+const diagramNodeHeight = 62
+const diagramColumnStride = 286
+const diagramRowStride = 106
 
 func systemDiagram(graph architectureGraph, source string, limit int, changes ...architectureRelationshipChange) architectureDiagram {
-	if limit > 0 && len(graph.Nodes) > limit {
-		graph.Nodes = graph.Nodes[:limit]
-	}
 	diagram := architectureDiagram{Height: 82}
+	if limit > 0 && len(graph.Nodes) > limit {
+		degree := make(map[string]int)
+		for _, edge := range graph.Edges {
+			degree[edge.From]++
+			degree[edge.To]++
+		}
+		nodes := append([]architectureNode(nil), graph.Nodes...)
+		sort.SliceStable(nodes, func(i, j int) bool { return degree[nodes[i].ID] > degree[nodes[j].ID] })
+		diagram.Hidden = len(nodes) - limit
+		graph.Nodes = nodes[:limit]
+	}
 	positions := make(map[string]diagramNode)
 	groups := make(map[string]string)
 	if source == "system" {
@@ -61,9 +75,19 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 	}
 	nextY := 14
 	place := func(node architectureNode, x, y int) {
+		name := node.Name
+		if node.Kind == "encore-api" {
+			name = "HTTP API"
+		}
+		if node.Kind == "temporal-client" {
+			name = "Temporal Client"
+		}
+		if node.Kind == "temporal-worker" {
+			name = "Temporal Worker"
+		}
 		position := diagramNode{
 			Anchor: architectureAnchor(source, node.ID),
-			Name:   node.Name, Label: diagramLabel(node.Name), Kind: node.Kind,
+			Name:   node.Name, Label: diagramLabel(name), Kind: node.Kind,
 			X: x, Y: y,
 		}
 		if right := position.X + diagramNodeWidth + 12; right > diagram.Width {
@@ -82,29 +106,40 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 		if _, placed := positions[node.ID]; placed {
 			continue
 		}
-		columns := 0
+		rows := [2]int{}
 		for _, member := range graph.Nodes {
 			if member.Group == node.Group {
-				place(member, 26+columns*218, nextY+31)
-				columns++
+				column := 0
+				row := rows[0]
+				switch member.Kind {
+				case "temporal-client", "temporal-worker":
+					column, row = 1, rows[1]
+				}
+				place(member, 36+column*diagramColumnStride, nextY+48+row*diagramRowStride)
+				rows[column]++
 			}
 		}
-		width := 28 + (columns-1)*218 + diagramNodeWidth
-		diagram.Groups = append(diagram.Groups, diagramGroup{groups[node.Group], 12, nextY, width, 101})
+		width := 48 + diagramColumnStride + diagramNodeWidth
+		height := 128 + (max(rows[0], rows[1])-1)*diagramRowStride
+		diagram.Groups = append(diagram.Groups, diagramGroup{groups[node.Group], 12, nextY, width, height})
 		diagram.Width = max(diagram.Width, 24+width)
-		nextY += 126
+		diagram.Height = max(diagram.Height, nextY+height+14)
+		nextY += height + 30
 	}
-	loose := 0
+	layers := architectureLayers(graph)
+	rows := make(map[int]int)
 	for _, node := range graph.Nodes {
 		if _, placed := positions[node.ID]; placed {
 			continue
 		}
-		x, y := 26+loose%4*218, nextY+loose/4*84
-		if node.Kind == "external-service" && len(diagram.Groups) == 1 {
-			x += 218
+		column := layers[node.ID]
+		x, y := 20+column*diagramColumnStride, nextY+rows[column]*diagramRowStride
+		if node.Kind == "external-service" && len(diagram.Groups) > 0 {
+			x = 36 + 2*diagramColumnStride + 18
+			y = 14 + rows[column]*diagramRowStride + diagram.Groups[0].Height/2 - diagramNodeHeight/2
 		}
 		place(node, x, y)
-		loose++
+		rows[column]++
 	}
 	// The diagram summarizes connectivity. The adjacent relationship list
 	// keeps each operation and its exact source evidence separately.
@@ -116,18 +151,25 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 		}
 	}
 	for _, edge := range graph.Edges {
+		if edge.Label == "creates worker in service process" {
+			// The boundary conveys this initialization relationship.
+			continue
+		}
 		from, haveFrom := positions[edge.From]
 		to, haveTo := positions[edge.To]
 		key := [2]string{edge.From, edge.To}
 		if !haveFrom || !haveTo {
 			continue
 		}
-		anchor := architectureAnchor("relationship", edge.key())
+		anchor := architectureAnchor(diagramEdgeNamespace(source), edge.key())
 		if index, exists := drawn[key]; exists {
 			diagram.Edges[index].Targets += " " + anchor
 			if added[edge.key()] {
 				diagram.Edges[index].Changed = true
 				diagram.Edges[index].Anchor = anchor
+				diagram.Edges[index].Caption = diagramEdgeCaption(edge.Label)
+			} else if !diagram.Edges[index].Changed && (edge.Label == "signals workflow" || edge.Label == "polls task queue") {
+				diagram.Edges[index].Caption = diagramEdgeCaption(edge.Label)
 			}
 			continue
 		}
@@ -138,24 +180,22 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 		}
 		y1, y2 := from.Y+diagramNodeHeight/2, to.Y+diagramNodeHeight/2
 		mid := (x1 + x2) / 2
-		if from.Y == to.Y && (from.X-to.X > 218 || to.X-from.X > 218) {
+		if from.Y == to.Y && (from.X-to.X > diagramColumnStride || to.X-from.X > diagramColumnStride) {
 			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
 			top := from.Y - 11
 			diagram.Edges = append(diagram.Edges, diagramEdge{
 				Path:  fmt.Sprintf("M%d %d V%d H%d V%d", x1, from.Y, top, x2, to.Y-7),
 				Label: from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
+				Caption: diagramEdgeCaption(edge.Label), LabelX: (x1 + x2) / 2, LabelY: top - 7,
 			})
 			continue
 		}
-		if from.Y < to.Y && to.Kind == "external-service" {
-			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
-			y1, y2 = from.Y+diagramNodeHeight, to.Y-7
-			knee := (y1 + y2) / 2
-			diagram.Edges = append(diagram.Edges, diagramEdge{
-				Path:  fmt.Sprintf("M%d %d V%d H%d V%d", x1, y1, knee, x2, y2),
-				Label: from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
-			})
-			continue
+		if to.Kind == "external-service" && from.X < to.X {
+			if y1 < y2 {
+				y2 -= 12
+			} else if y1 > y2 {
+				y2 += 12
+			}
 		}
 		if from.X == to.X {
 			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
@@ -171,9 +211,89 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 			Targets: anchor,
 			Anchor:  anchor,
 			Changed: added[edge.key()],
+			Caption: diagramEdgeCaption(edge.Label),
+			LabelX:  (x1 + x2) / 2,
+			LabelY:  (y1+y2)/2 - 9,
 		})
 	}
 	return diagram
+}
+
+func diagramEdgeNamespace(source string) string {
+	if source == "design" {
+		return "design-relationship"
+	}
+	return "relationship"
+}
+
+func diagramEdgeCaption(label string) string {
+	switch label {
+	case "initializes service client":
+		return "initializes"
+	case "connects to Temporal":
+		return "connects"
+	case "signals workflow":
+		return "signals"
+	case "signals workflow via RPC", "signals workflow via RPC with request ID":
+		return "Signal RPC"
+	case "polls task queue", "configures a task queue worker":
+		return "polls queue"
+	case "registers workflow":
+		return "registers"
+	case "go-import":
+		return ""
+	case "runs sync or explicit pin":
+		return "sync / pin"
+	case "rebuilds after auto-pin":
+		return "rebuilds view"
+	case "writes commit links":
+		return "writes links"
+	case "reads the synced view":
+		return "reads view"
+	}
+	return diagramLabel(label)
+}
+
+// Arrange acyclic dependencies in the direction of their arrows. Cycles
+// share the final column so preview generation remains bounded.
+func architectureLayers(graph architectureGraph) map[string]int {
+	degree := make(map[string]int)
+	layers := make(map[string]int)
+	adjacent := make(map[string][]string)
+	for _, node := range graph.Nodes {
+		degree[node.ID] = 0
+	}
+	for _, edge := range graph.Edges {
+		_, from := degree[edge.From]
+		_, to := degree[edge.To]
+		if from && to && edge.From != edge.To {
+			adjacent[edge.From] = append(adjacent[edge.From], edge.To)
+			degree[edge.To]++
+		}
+	}
+	var queue []string
+	for _, node := range graph.Nodes {
+		if degree[node.ID] == 0 {
+			queue = append(queue, node.ID)
+		}
+	}
+	tail := 0
+	for i := 0; i < len(queue); i++ {
+		from := queue[i]
+		for _, to := range adjacent[from] {
+			layers[to] = max(layers[to], layers[from]+1)
+			if degree[to]--; degree[to] == 0 {
+				tail = max(tail, layers[to])
+				queue = append(queue, to)
+			}
+		}
+	}
+	for id, count := range degree {
+		if count > 0 {
+			layers[id] = tail + 1
+		}
+	}
+	return layers
 }
 
 func diagramLabel(name string) string {

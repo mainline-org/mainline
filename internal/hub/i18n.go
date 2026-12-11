@@ -85,6 +85,7 @@ var translations = map[string]map[string]string{
 	"nav.data":             {LangEN: "Data", LangZH: "数据"},
 
 	// System architecture
+	"arch.preview_more":       {LangEN: "more components in the full view.", LangZH: "个其他组件可在完整视图查看。"},
 	"arch.flows":              {LangEN: "Business flows", LangZH: "业务流程"},
 	"arch.flow_scope":         {LangEN: "Possible paths inferred from handlers and named Temporal Signals at this revision.", LangZH: "根据此版本的 API 处理函数和 Temporal Signal 推断的可能路径。"},
 	"arch.system_changes":     {LangEN: "Relationship changes", LangZH: "关系变更"},
@@ -363,6 +364,24 @@ func translate(lang, key string) string {
 func systemArchitectureLabel(lang, label string) string {
 	if lang == LangZH {
 		switch label {
+		case "initializes":
+			return "初始化"
+		case "connects":
+			return "连接"
+		case "registers":
+			return "注册"
+		case "signals":
+			return "发送 Signal"
+		case "polls queue":
+			return "轮询队列"
+		case "sync / pin":
+			return "同步 / 关联"
+		case "writes links":
+			return "写入关联"
+		case "rebuilds view":
+			return "重建视图"
+		case "reads view":
+			return "读取视图"
 		case "creates worker in service process":
 			return "在服务进程内创建 Worker"
 		case "signals workflow via RPC":
