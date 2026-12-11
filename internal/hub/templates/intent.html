@@ -26,10 +26,14 @@
   {{if .Why}}<div><span class="summary-label">Why</span><p>{{.Why}}</p></div>{{end}}
 </section>
 
-{{if or $.CodeImpact.Nodes $.DesignImpact.Nodes}}
+{{if or $.CodeImpact.Nodes $.DesignImpact.Nodes $.SystemImpact.Nodes}}
 <section class="architecture-impact">
   <h2>{{t $.Lang "arch.impact"}}</h2>
   <p class="muted">{{t $.Lang "arch.impact_scope"}} <a href="../architecture.html"><code>{{shortCommit $.Architecture.Snapshot.Commit}}</code></a></p>
+  {{if and $.Architecture.SystemChanges (eq .CodeCommit $.Architecture.Snapshot.Commit) (eq .BaseCommit $.Architecture.Comparison.Commit)}}
+    <p><a href="../architecture.html#system-changes">{{t $.Lang "arch.system_changes"}}</a></p>
+  {{end}}
+  {{if $.SystemImpact.Nodes}}<h3>{{t $.Lang "arch.system"}}</h3>{{template "architecture-impact-graph" (archImpact $.SystemImpact $)}}{{end}}
   {{if $.DesignImpact.Nodes}}<h3>{{t $.Lang "arch.design"}}</h3>{{template "architecture-impact-graph" (archImpact $.DesignImpact $)}}{{end}}
   {{if $.CodeImpact.Nodes}}<h3>{{t $.Lang "arch.code"}}</h3>{{template "architecture-impact-graph" (archImpact $.CodeImpact $)}}{{end}}
   {{if .Decisions}}<a href="#decisions">{{t $.Lang "arch.decisions"}}</a>{{end}}

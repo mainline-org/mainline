@@ -58,6 +58,9 @@ var tplDigest string
 //go:embed assets/style.css
 var embeddedCSS string
 
+//go:embed assets/architecture.js
+var embeddedArchitectureJS string
+
 //go:embed assets/search.js
 var embeddedSearchJS string
 
@@ -100,6 +103,20 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 
 	render := func(rel, name string, ctx pageCtx) error {
 		ctx.Architecture = m.Architecture
+		if m.Architecture != nil {
+			snapshot := m.Architecture.Snapshot
+			switch name {
+			case "index":
+				source, graph := snapshot.Overview()
+				ctx.SystemDiagramSource = source
+				ctx.SystemDiagram = systemDiagram(graph, source, 12, m.Architecture.SystemChanges...)
+				ctx.ArchitectureActivity = recentArchitectureActivity(snapshot, ctx.SystemDiagram, m.Intents)
+			case "architecture":
+				ctx.SystemDiagramSource = "system"
+				ctx.SystemDiagram = systemDiagram(snapshot.System, "system", 0, m.Architecture.SystemChanges...)
+				ctx.SystemComponentNames = componentNames(snapshot.System)
+			}
+		}
 		ctx.Lang = lang
 		ctx.Source = m.Source
 		ctx.SiblingDrafts = m.SiblingDrafts
@@ -249,11 +266,21 @@ func buildTemplates() (*template.Template, error) {
 			return &in
 		},
 		"archImpact": func(graph architectureGraph, page pageCtx) architectureImpactContext {
-			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents}
+			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents, Page: page}
 		},
-		"archAnchor": func(kind, id string) string {
-			return fmt.Sprintf("%s-%x", kind, sha256.Sum256([]byte(id)))
+		"archAnchor": architectureAnchor,
+		"sourceRef": func(page pageCtx, commit, ref string) map[string]string {
+			return map[string]string{"URL": architectureSourceLink(page, commit, ref), "Ref": ref}
 		},
+		"edgeAnchor": func(edge architectureEdge) string { return architectureAnchor("relationship", edge.key()) },
+		"changeRevision": func(view *architectureView, change architectureRelationshipChange) string {
+			if change.Status == "removed" {
+				return view.Comparison.Commit
+			}
+			return view.Snapshot.Commit
+		},
+		"sysLabel": systemArchitectureLabel,
+		"add":      func(a, b int) int { return a + b },
 		"archName": func(graph architectureGraph, id string) string {
 			for _, node := range graph.Nodes {
 				if node.ID == id {
@@ -304,18 +331,35 @@ func renderTo(path string, tpl *template.Template, name string, data any) error 
 // for pages nested one level deep (intents/<id>.html, files/*.html,
 // actors/*.html). Templates concatenate it before any href so the
 // site is fully relative — no Origin assumed.
+func architectureAnchor(kind, id string) string {
+	return fmt.Sprintf("%s-%x", kind, sha256.Sum256([]byte(id)))
+}
+
+func componentNames(graph architectureGraph) map[string]string {
+	names := make(map[string]string, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		names[node.ID] = node.Name
+	}
+	return names
+}
+
 type pageCtx struct {
-	Architecture *architectureView
-	CodeImpact   architectureGraph
-	DesignImpact architectureGraph
-	KnownIntents map[string]HubIntent
-	IntentPrefix string
-	Title        string
-	GeneratedAt  string
-	MainBranch   string
-	MainHead     string
-	NavActive    string
-	RootPath     string
+	SystemDiagram        architectureDiagram
+	SystemDiagramSource  string
+	ArchitectureActivity []architectureActivity
+	SystemImpact         architectureGraph
+	SystemComponentNames map[string]string
+	Architecture         *architectureView
+	CodeImpact           architectureGraph
+	DesignImpact         architectureGraph
+	KnownIntents         map[string]HubIntent
+	IntentPrefix         string
+	Title                string
+	GeneratedAt          string
+	MainBranch           string
+	MainHead             string
+	NavActive            string
+	RootPath             string
 
 	// LangRoot is the relative path back to the same-language top-
 	// level (where index/open/etc live). Used by the sidebar nav so
@@ -507,6 +551,7 @@ func intentCtx(m *HubModel, in HubIntent, byID map[string]HubIntent) pageCtx {
 	}
 	if m.Architecture != nil {
 		ctx.CodeImpact, ctx.DesignImpact = architectureImpact(m.Architecture.Snapshot, in.FilesTouched)
+		ctx.SystemImpact = m.Architecture.Snapshot.SystemImpact(in.FilesTouched)
 	}
 	return ctx
 }

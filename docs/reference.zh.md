@@ -686,3 +686,26 @@ intent 涉及的文件映射到页面注明的架构快照。
 `id` 标识，通过 `paths` 关联仓库内文件或目录。关系用 `from`、`to`、
 `label` 描述，可通过 `evidence` 列出依据，也可用 `intent` 链接到
 Mainline 决策。参考本仓库的同步样板，通过正常 PR 修改团队设计。
+
+#### 系统架构
+
+Hub 首页展示当前所选 Git 版本的系统概览。对采用 Encore 和 Temporal 的 Go
+代码，Mainline 识别 API 声明、SDK 客户端和 Worker 初始化、Workflow 注册及
+常用调用。进入架构页可以查看每项关系的源码依据、静态 Go 导入及团队设计。
+
+```sh
+mainline architecture --ref HEAD
+mainline architecture show fees:temporal-worker
+mainline architecture flows CloseBill
+mainline architecture diff --base origin/main
+mainline architecture --json
+mainline context --files fees/workflow.go
+```
+
+图中在同一处初始化的 Encore 组件归入同一个服务进程。流程将 HTTP 入口与匹配的
+Temporal Signal、接收方连接起来，每一步可打开对应提交的源码证据。
+
+导出 Hub 时使用 `--architecture-base <版本>` 可以查看新增和移除的系统关系，
+新增关系会在图上高亮。版本已在 GitHub 或 GitLab 的 origin 上时，证据链接到
+远端文件和行号。本地提交和仓库使用带行号的源码片段，分享导出时请留意其中内容。
+扫描读取已提交的 Git 文件，运行时流量需另行核验。

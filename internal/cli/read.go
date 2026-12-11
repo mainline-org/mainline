@@ -11,6 +11,7 @@ import (
 
 	"github.com/mainline-org/mainline/internal/domain"
 	"github.com/mainline-org/mainline/internal/engine"
+	"github.com/mainline-org/mainline/internal/hub"
 )
 
 var logLimit int
@@ -216,11 +217,26 @@ mode flags above.`,
 				outputError(err)
 				return
 			}
+			var architecture *hub.ArchitectureContext
+			if req.Mode == "files" && len(result.Query.Files) != 0 {
+				if snapshot, err := hub.ReadArchitecture(svc.Git, "HEAD"); err == nil {
+					architecture = snapshot.FileContext(result.Query.Files)
+				}
+			}
 			if jsonOutput {
-				outputJSON(result)
+				outputJSON(struct {
+					*engine.ContextRetrievalResult
+					Architecture *hub.ArchitectureContext `json:"architecture,omitempty"`
+				}{result, architecture})
 				return
 			}
 			printContextRetrievalText(result)
+			if architecture != nil {
+				fmt.Printf("\nSystem components at %s:\n", architecture.Commit[:12])
+				for _, component := range architecture.Components {
+					fmt.Printf("  %s (%s) · %s\n", displayArchitectureText(component.Name), displayArchitectureText(component.ID), displayArchitectureText(component.Evidence))
+				}
+			}
 			return
 		}
 

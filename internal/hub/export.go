@@ -87,13 +87,28 @@ func Export(store *storage.Store, opts ExportOptions) (*ExportResult, error) {
 			return nil, fmt.Errorf("hub architecture: %w", err)
 		}
 		model.Architecture = &architectureView{Snapshot: snapshot}
-		if opts.ArchitectureBase != "" {
-			before, err := loadArchitecture(repo, opts.ArchitectureBase)
-			if err != nil {
+		sources := []architectureSnapshot{snapshot}
+		base := opts.ArchitectureBase
+		if base == "" {
+			for _, intent := range model.Intents {
+				if intent.CodeCommit == snapshot.Commit && intent.BaseCommit != "" && intent.BaseCommit != snapshot.Commit {
+					base = intent.BaseCommit
+					break
+				}
+			}
+		}
+		if base != "" {
+			before, err := loadArchitecture(repo, base)
+			if err != nil && opts.ArchitectureBase != "" {
 				return nil, fmt.Errorf("hub architecture comparison: %w", err)
 			}
-			model.Architecture.Comparison = compareArchitecture(before, snapshot)
+			if err == nil {
+				model.Architecture.Comparison = compareArchitecture(before, snapshot)
+				model.Architecture.SystemChanges = relationshipChanges(before.System, snapshot.System)
+				sources = append(sources, before)
+			}
 		}
+		populateArchitectureSources(repo, model.Architecture, sources...)
 	}
 	if len(opts.CoverageRows) > 0 {
 		model.TeamHealth.Coverage = BuildCoverageSummary(opts.CoverageRows)
@@ -905,7 +920,13 @@ func writeSite(dir string, m *HubModel) error {
 	if err := writeAsset(dir, "assets/style.css", embeddedCSS); err != nil {
 		return err
 	}
+	if err := writeAsset(dir, "assets/architecture.js", embeddedArchitectureJS); err != nil {
+		return err
+	}
 	if err := writeAsset(dir, "assets/search.js", embeddedSearchJS); err != nil {
+		return err
+	}
+	if err := writeArchitectureSources(dir, m.Architecture); err != nil {
 		return err
 	}
 	return renderAll(dir, m)

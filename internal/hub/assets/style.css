@@ -367,3 +367,48 @@ section.commands pre:hover::after { opacity: 0.8; }
 .architecture-component:target { outline: 2px solid currentColor; }
 .architecture-edge { display: inline; overflow-wrap: anywhere; }
 .architecture-arrow { padding-inline: .6em; }
+
+.system-overview {
+  border: 1px solid var(--border, #64748b);
+  border-radius: .65rem;
+  padding: 1rem;
+  margin-block: 1.25rem;
+}
+.system-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .6rem 1.25rem;
+}
+.system-heading h2 { margin: 0; }
+.system-diagram-scroll { overflow-x: auto; margin-block: 1rem; }
+.system-diagram {
+  display: block;
+  min-width: 56rem;
+  width: 100%;
+  height: auto;
+  color: inherit;
+}
+.system-connection { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.system-arrowhead { fill: currentColor; }
+.system-node rect { fill: var(--panel); stroke: currentColor; stroke-width: 1.2; }
+.system-node text { fill: currentColor; font-size: 13px; font-weight: 600; }
+.system-node-kind { font-size: 11px !important; font-weight: 400 !important; }
+.system-node.external-service rect { stroke-dasharray: 5 3; }
+.system-node:hover rect, .system-node:focus rect, .system-node-changed rect { stroke-width: 3; }
+.system-node-changed rect { fill: var(--accent-soft); stroke: var(--accent); }
+.system-node-changed text { text-decoration: underline; }
+.system-boundary { stroke: var(--line-strong); fill: var(--soft); }
+.system-boundary-title { fill: currentColor; font-size: 13px; font-weight: 650; }
+.system-connection { pointer-events: stroke; }
+.system-connection.system-edge-added { stroke: var(--merged); stroke-width: 3; stroke-dasharray: 6 3; }
+.system-connection.system-edge-highlight,
+.system-diagram a:focus .system-connection,
+.system-diagram a:hover .system-connection { stroke: var(--accent); stroke-width: 4; }
+.architecture-edges li:target { outline: 2px solid var(--accent); border-radius: .45rem; }
+.architecture-flow > li { margin-block: .5rem; }
+.architecture-activity ul { margin: .5rem 0 0; padding: 0; list-style: none; }
+.architecture-activity li { margin-block: .4rem; }
+.architecture-activity button { margin-inline-end: .5rem; cursor: pointer; }
+.architecture-activity button[aria-pressed="true"] { font-weight: 700; }
