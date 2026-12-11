@@ -42,7 +42,7 @@
       <h3>{{.Name}}</h3>
       {{if .Description}}<p>{{.Description}}</p>{{end}}
       {{if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
-      {{with index $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+      {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
     </article>
   {{end}}
   </div>
@@ -51,7 +51,7 @@
     <li class="architecture-component">
       <p class="architecture-edge"><a href="#{{archAnchor "design" .From}}">{{archName $page.Architecture.Snapshot.Design .From}}</a><span class="architecture-arrow">{{.Label}} →</span><a href="#{{archAnchor "design" .To}}">{{archName $page.Architecture.Snapshot.Design .To}}</a></p>
       {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
-      {{with index $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+      {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
     </li>
   {{end}}
   </ul>
@@ -77,7 +77,7 @@
 <ul class="architecture-impact-components">
 {{range .Graph.Nodes}}
   <li>{{if .Direct}}<strong>{{.Name}}</strong> · {{t $view.Lang "arch.changed"}}{{else}}{{.Name}}{{end}}
-  {{with index $view.Intents .Intent}}· <a href="{{.ID}}.html#decisions">{{t $view.Lang "arch.decisions"}}</a>{{end}}</li>
+  {{with archDecision $view.Intents .Intent}}· <a href="{{.ID}}.html#decisions">{{t $view.Lang "arch.decisions"}}</a>{{end}}</li>
 {{end}}
 </ul>
 {{if .Graph.Edges}}
@@ -86,7 +86,7 @@
   <li><details>
     <summary class="architecture-edge"><strong>{{archName $view.Graph .From}}</strong><span class="architecture-arrow">{{if eq .Label "go-import"}}{{t $view.Lang "arch.import_label"}}{{else}}{{.Label}}{{end}} →</span><strong>{{archName $view.Graph .To}}</strong></summary>
     {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
-    {{with index $view.Intents .Intent}}<p><a href="{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
+    {{with archDecision $view.Intents .Intent}}<p><a href="{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
   </details></li>
 {{end}}
 </ul>

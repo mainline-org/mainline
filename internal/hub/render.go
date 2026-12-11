@@ -241,6 +241,13 @@ func otherLang(lang string) string {
 
 func buildTemplates() (*template.Template, error) {
 	funcs := template.FuncMap{
+		"archDecision": func(intents map[string]HubIntent, id string) *HubIntent {
+			in, ok := intents[id]
+			if !ok || len(in.Decisions) == 0 {
+				return nil
+			}
+			return &in
+		},
 		"archImpact": func(graph architectureGraph, page pageCtx) architectureImpactContext {
 			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents}
 		},

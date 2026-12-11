@@ -80,3 +80,35 @@ func TestArchitectureFromGitRevision(t *testing.T) {
 		t.Fatalf("unexpected impact: code=%+v design=%+v", code, design)
 	}
 }
+
+func TestArchitectureLinksOnlyToAvailableDecisions(t *testing.T) {
+	tpl, err := buildTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pageCtx{
+		Lang: LangEN,
+		Architecture: &architectureView{Snapshot: architectureSnapshot{
+			HasDesign: true,
+			Design: architectureGraph{Nodes: []architectureNode{
+				{ID: "blank", Name: "Blank"},
+				{ID: "missing", Name: "Missing", Intent: "missing-intent"},
+				{ID: "empty", Name: "Empty", Intent: "empty-intent"},
+				{ID: "recorded", Name: "Recorded", Intent: "recorded-intent"},
+			}},
+		}},
+		KnownIntents: map[string]HubIntent{
+			"empty-intent":    {ID: "empty-intent"},
+			"recorded-intent": {ID: "recorded-intent", Decisions: []HubDecision{{Point: "Pin"}}},
+		},
+		IntentPrefix: "intents/",
+	}
+	var output strings.Builder
+	if err := tpl.ExecuteTemplate(&output, "architecture", ctx); err != nil {
+		t.Fatal(err)
+	}
+	if text := output.String(); strings.Count(text, ".html#decisions") != 1 ||
+		!strings.Contains(text, "intents/recorded-intent.html#decisions") {
+		t.Fatal("the team design must link only to an existing decision section")
+	}
+}
