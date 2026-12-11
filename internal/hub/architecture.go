@@ -52,6 +52,7 @@ type architectureSnapshot struct {
 	Design         architectureGraph  `json:"design"`
 	HasDesign      bool               `json:"has_design"`
 	SkippedGoFiles int                `json:"skipped_go_files,omitempty"`
+	ignoredPaths   map[string]bool
 }
 
 type architectureImpactContext struct {
@@ -125,6 +126,10 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 		if ok && len(fields) == 3 && strings.HasPrefix(fields[0], "100") && fields[1] == "blob" {
 			files[filename] = fields[2]
 		}
+	}
+	snapshot.ignoredPaths = make(map[string]bool)
+	if err := excludeIgnoredArchitectureFiles(files, batch.Read, snapshot.ignoredPaths); err != nil {
+		return snapshot, err
 	}
 	if blob := files[designPath]; blob != "" {
 		data, err := batch.Read(blob)
@@ -324,6 +329,7 @@ func compareArchitectureGraphs(base string, before, after architectureGraph) *ar
 }
 
 func architectureImpact(snapshot architectureSnapshot, files []string) (architectureGraph, architectureGraph) {
+	files = snapshot.visiblePaths(files)
 	codeComponents := make(map[string]bool)
 
 	for _, filename := range files {
@@ -408,7 +414,20 @@ func (s architectureSnapshot) Component(id string) (architectureGraph, bool) {
 
 // SystemImpact shows known framework roles touched by the supplied paths.
 func (s architectureSnapshot) SystemImpact(files []string) architectureGraph {
-	return restrictArchitecture(s.System, componentsMatchingPaths(s.System, files))
+	return restrictArchitecture(s.System, componentsMatchingPaths(s.System, s.visiblePaths(files)))
+}
+
+func (s architectureSnapshot) visiblePaths(files []string) []string {
+	if len(s.ignoredPaths) == 0 {
+		return files
+	}
+	var visible []string
+	for _, filename := range files {
+		if !s.ignoredPaths[filename] {
+			visible = append(visible, filename)
+		}
+	}
+	return visible
 }
 
 func componentsMatchingPaths(graph architectureGraph, files []string) map[string]bool {

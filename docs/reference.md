@@ -806,4 +806,5 @@ system relationships. Added relationships are highlighted on the graph.
 Hub links to GitHub or GitLab when the revision is available from origin.
 For local commits and repositories, it exports short, numbered excerpts
 from the referenced commit. Review those excerpts before sharing an export.
-The scan works on committed files and does not observe production traffic.
+The scan works on committed files after applying that revision's
+`.gitignore` rules. It does not observe production traffic.

@@ -2,13 +2,14 @@
 <h1>{{t .Lang "nav.architecture"}}</h1>
 <p class="lead">{{t .Lang "arch.revision"}} <code>{{.Architecture.Snapshot.Commit}}</code></p>
 <nav class="architecture-nav" aria-label="{{t .Lang "nav.architecture"}}">
-  <a href="#system">{{t .Lang "arch.system"}}</a>
+  {{if .SystemDiagram.Nodes}}<a href="#system">{{t .Lang "arch.system"}}</a>{{end}}
   {{if .Architecture.Snapshot.Flows}}<a href="#system-flows">{{t .Lang "arch.flows"}}</a>{{end}}
   {{if .Architecture.SystemChanges}}<a href="#system-changes">{{t .Lang "arch.system_changes"}}</a>{{end}}
-  <a href="#code">{{t .Lang "arch.code"}}</a>
   <a href="#team-design">{{t .Lang "arch.design"}}</a>
+  <a href="#code">{{t .Lang "arch.code"}}</a>
   {{if .Architecture.Comparison}}<a href="#design-diff">{{t .Lang "arch.diff"}}</a>{{end}}
 </nav>
+{{if or .SystemDiagram.Nodes (not .Architecture.Snapshot.Design.Nodes)}}
 <section id="system" class="architecture-section">
   <h2>{{t .Lang "arch.system"}}</h2>
   {{if .SystemDiagram.Nodes}}
@@ -37,6 +38,7 @@
   <p>{{t .Lang "arch.system_empty"}}</p>
   {{end}}
 </section>
+{{end}}
 {{if .Architecture.SystemChanges}}
 <section id="system-changes" class="architecture-section">
   <h2>{{t .Lang "arch.system_changes"}}</h2>
@@ -70,6 +72,7 @@
   {{end}}
 </section>
 {{end}}
+{{if not .SystemDiagram.Nodes}}{{template "architecture-team-design" .}}{{end}}
 <section id="code" class="architecture-section">
   <h2>{{t .Lang "arch.code"}}</h2>
   <p class="muted">{{t .Lang "arch.scan_scope"}}</p>
@@ -96,10 +99,27 @@
   </ul>
 </section>
 
+{{if .SystemDiagram.Nodes}}{{template "architecture-team-design" .}}{{end}}
+
+{{with .Architecture.Comparison}}
+<section id="design-diff" class="architecture-section">
+  <h2>{{t $.Lang "arch.diff"}}</h2>
+  <p class="muted">{{t $.Lang "arch.base"}} <code>{{.Commit}}</code></p>
+  {{if .Added}}<h3>{{t $.Lang "arch.added"}}</h3><ul>{{range .Added}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Removed}}<h3>{{t $.Lang "arch.removed"}}</h3><ul>{{range .Removed}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Updated}}<h3>{{t $.Lang "arch.updated"}}</h3><ul>{{range .Updated}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if not (or .Added .Removed .Updated)}}<p>{{t $.Lang "arch.no_diff"}}</p>{{end}}
+</section>
+{{end}}
+{{template "footer" .}}{{end}}
+
+{{define "architecture-team-design"}}
+{{$page := .}}
 <section id="team-design" class="architecture-section">
   <h2>{{t .Lang "arch.design"}}</h2>
   <p class="muted">{{t .Lang "arch.authored"}} <code>.mainline/architecture.json</code></p>
   {{if .Architecture.Snapshot.HasDesign}}
+  {{if .Architecture.Snapshot.Design.Nodes}}{{template "system-diagram" (designDiagram .)}}{{end}}
   <div class="architecture-grid">
   {{range .Architecture.Snapshot.Design.Nodes}}
     <article class="architecture-component" id="{{archAnchor "design" .ID}}">
@@ -112,7 +132,7 @@
   </div>
   <ul class="architecture-edges">
   {{range .Architecture.Snapshot.Design.Edges}}
-    <li class="architecture-component">
+    <li class="architecture-component" id="{{designEdgeAnchor .}}">
       <p class="architecture-edge"><a href="#{{archAnchor "design" .From}}">{{archName $page.Architecture.Snapshot.Design .From}}</a><span class="architecture-arrow">{{.Label}} →</span><a href="#{{archAnchor "design" .To}}">{{archName $page.Architecture.Snapshot.Design .To}}</a></p>
       {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
       {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
@@ -123,18 +143,7 @@
   <p>{{t .Lang "arch.no_design"}}</p>
   {{end}}
 </section>
-
-{{with .Architecture.Comparison}}
-<section id="design-diff" class="architecture-section">
-  <h2>{{t $page.Lang "arch.diff"}}</h2>
-  <p class="muted">{{t $page.Lang "arch.base"}} <code>{{.Commit}}</code></p>
-  {{if .Added}}<h3>{{t $page.Lang "arch.added"}}</h3><ul>{{range .Added}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  {{if .Removed}}<h3>{{t $page.Lang "arch.removed"}}</h3><ul>{{range .Removed}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  {{if .Updated}}<h3>{{t $page.Lang "arch.updated"}}</h3><ul>{{range .Updated}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  {{if not (or .Added .Removed .Updated)}}<p>{{t $page.Lang "arch.no_diff"}}</p>{{end}}
-</section>
 {{end}}
-{{template "footer" .}}{{end}}
 
 {{define "architecture-impact-graph"}}
 {{$view := .}}
@@ -159,31 +168,35 @@
 
 {{define "system-diagram"}}
 <div class="system-diagram-scroll">
-<svg class="system-diagram" width="{{.SystemDiagram.Width}}" height="{{.SystemDiagram.Height}}" viewBox="0 0 {{.SystemDiagram.Width}} {{.SystemDiagram.Height}}" aria-label="{{t .Lang "arch.system"}}">
+<svg class="system-diagram" width="{{.SystemDiagram.Width}}" height="{{.SystemDiagram.Height}}" viewBox="0 0 {{.SystemDiagram.Width}} {{.SystemDiagram.Height}}" aria-label="{{t .Lang "nav.architecture"}}">
   <defs>
-    <marker id="system-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-      <path class="system-arrowhead" d="M0 0 L8 4 L0 8 z"/>
+    <marker id="architecture-arrow-{{.SystemDiagramSource}}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="system-arrowhead" d="M0 0 L7 3.5 L0 7 z"/>
     </marker>
   </defs>
   {{range .SystemDiagram.Groups}}
     <rect class="system-boundary" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}" rx="10"/>
-    <text class="system-boundary-title" x="{{add .X 14}}" y="{{add .Y 18}}">{{.Name}} · {{t $.Lang "arch.process"}}</text>
+    <text class="system-boundary-title" x="{{add .X 24}}" y="{{add .Y 26}}">{{.Name}} · {{t $.Lang "arch.process"}}</text>
   {{end}}
   {{range .SystemDiagram.Edges}}
-    {{if eq $.SystemDiagramSource "system"}}<a href="architecture.html#{{.Anchor}}" aria-label="{{.Label}}">{{end}}
-    <path class="system-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" d="{{.Path}}" marker-end="url(#system-arrow)"><title>{{.Label}}</title></path>
-    {{if eq $.SystemDiagramSource "system"}}</a>{{end}}
+    {{if ne $.SystemDiagramSource "code"}}<a href="architecture.html#{{.Anchor}}" aria-label="{{.Label}}">{{end}}
+    <path class="system-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" d="{{.Path}}" marker-end="url(#architecture-arrow-{{$.SystemDiagramSource}})"><title>{{.Label}}</title></path>
+    {{if .Caption}}<text class="architecture-edge-label" x="{{.LabelX}}" y="{{.LabelY}}" text-anchor="middle">{{sysLabel $.Lang .Caption}}{{if .Changed}} +{{end}}</text>{{end}}
+    {{if ne $.SystemDiagramSource "code"}}</a>{{end}}
   {{end}}
   {{range .SystemDiagram.Nodes}}
     <a href="architecture.html#{{.Anchor}}" class="system-node {{.Kind}}" data-system-node="{{.Anchor}}" aria-label="{{.Name}}">
       <title>{{.Name}}</title>
-      <rect x="{{.X}}" y="{{.Y}}" width="184" height="56" rx="9"/>
-      <text x="{{add .X 12}}" y="{{add .Y 24}}">{{.Label}}</text>
-      {{if .Kind}}<text class="system-node-kind" x="{{add .X 12}}" y="{{add .Y 43}}">{{sysLabel $.Lang .Kind}}</text>{{end}}
+      <rect x="{{.X}}" y="{{.Y}}" width="184" height="62" rx="10"/>
+      {{if .Kind}}
+      <text class="system-node-kind" x="{{add .X 14}}" y="{{add .Y 21}}">{{sysLabel $.Lang .Kind}}</text>
+      <text x="{{add .X 14}}" y="{{add .Y 43}}">{{.Label}}</text>
+      {{else}}<text x="{{add .X 14}}" y="{{add .Y 36}}">{{.Label}}</text>{{end}}
     </a>
   {{end}}
 </svg>
 </div>
+{{if .SystemDiagram.Hidden}}<p class="muted">{{.SystemDiagram.Hidden}} {{t .Lang "arch.preview_more"}} <a href="architecture.html#code">{{t .Lang "arch.open"}}</a></p>{{end}}
 {{end}}
 
 {{define "architecture-source"}}

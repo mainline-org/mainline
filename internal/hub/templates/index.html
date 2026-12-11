@@ -11,7 +11,7 @@
 <section class="system-overview" aria-labelledby="system-overview-title">
   <header class="system-heading">
     <div>
-      <h2 id="system-overview-title">{{t .Lang "arch.system"}}</h2>
+      <h2 id="system-overview-title">{{if eq .SystemDiagramSource "design"}}{{t .Lang "arch.design"}}{{else if eq .SystemDiagramSource "code"}}{{t .Lang "arch.code"}}{{else}}{{t .Lang "arch.system"}}{{end}}</h2>
       <p class="muted">{{t .Lang "arch.revision"}} <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></p>
     </div>
     <a href="architecture.html">{{t .Lang "arch.open"}}</a>
@@ -23,8 +23,6 @@
   </nav>
   {{end}}
   {{if .SystemDiagram.Nodes}}
-    {{if eq .SystemDiagramSource "design"}}<p class="muted">{{t .Lang "arch.authored_overview"}}</p>{{end}}
-    {{if eq .SystemDiagramSource "code"}}<p class="muted">{{t .Lang "arch.code_overview"}}</p>{{end}}
     {{template "system-diagram" .}}
     {{if .ArchitectureActivity}}
     <div class="architecture-activity">
