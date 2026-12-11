@@ -1,0 +1,62 @@
+{
+  "components": [
+    {
+      "id": "cli",
+      "name": "Mainline CLI",
+      "description": "Entry points for synchronization, explicit pinning, and Hub exports.",
+      "paths": ["internal/cli"]
+    },
+    {
+      "id": "sync",
+      "name": "Sync and pin",
+      "description": "Fetches team state, matches sealed intents to merged commits, and rebuilds the view after a successful automatic pin.",
+      "paths": ["internal/engine/sync.go", "internal/engine/merge.go"],
+      "intent": "int_dee8ff6f"
+    },
+    {
+      "id": "git-notes",
+      "name": "Git notes",
+      "description": "Store the links between commits and intents.",
+      "paths": ["internal/gitops"]
+    },
+    {
+      "id": "view",
+      "name": "Local synced view",
+      "description": "Carries the reconstructed intent state, including links to merged commits.",
+      "paths": ["internal/storage"]
+    },
+    {
+      "id": "hub",
+      "name": "Mainline Hub",
+      "description": "Exports the synced view as a browsable static site.",
+      "paths": ["internal/hub"]
+    }
+  ],
+  "relationships": [
+    {
+      "from": "cli",
+      "to": "sync",
+      "label": "runs sync or explicit pin",
+      "evidence": ["internal/cli/sync.go", "internal/cli/merge.go"]
+    },
+    {
+      "from": "sync",
+      "to": "git-notes",
+      "label": "writes commit links",
+      "evidence": ["internal/engine/merge.go"]
+    },
+    {
+      "from": "sync",
+      "to": "view",
+      "label": "rebuilds after auto-pin",
+      "evidence": ["internal/engine/sync.go"],
+      "intent": "int_dee8ff6f"
+    },
+    {
+      "from": "hub",
+      "to": "view",
+      "label": "reads the synced view",
+      "evidence": ["internal/hub/export.go"]
+    }
+  ]
+}

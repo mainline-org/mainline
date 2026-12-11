@@ -331,3 +331,39 @@ section.commands pre:hover::after { opacity: 0.8; }
 .turn-index { font-weight: 600; color: var(--accent); margin-right: 6px; }
 .turn-time { font-size: 0.85em; color: var(--dim); margin-right: 8px; }
 .turn-desc { color: var(--fg); }
+
+.architecture-nav, .architecture-impact-components {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.architecture-impact-components, .architecture-edges {
+  padding: 0;
+  list-style: none;
+}
+.architecture-impact-components li {
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  padding: .25rem .55rem;
+}
+.architecture-section, .architecture-impact {
+  margin-block: 1.75rem;
+}
+.architecture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .7rem;
+  align-items: start;
+}
+.architecture-component, .architecture-edges details {
+  border: 1px solid var(--border, #64748b);
+  border-radius: .45rem;
+  padding: .7rem .9rem;
+  overflow-wrap: anywhere;
+}
+.architecture-component h3 { margin-top: 0; }
+.architecture-edges li { margin-block: .4rem; }
+.architecture-component summary, .architecture-edges summary { cursor: pointer; }
+.architecture-component:target { outline: 2px solid currentColor; }
+.architecture-edge { display: inline; overflow-wrap: anywhere; }
+.architecture-arrow { padding-inline: .6em; }

@@ -667,3 +667,22 @@ Mainline 使用分层授权。目标是让本地 developer 和 agent surfaces �
 | Hosted search、indexing、analytics、cloud infrastructure | 商业条款 / 不属于 open-source distribution。 | 保留 hosted service 边界。 |
 
 除非用户显式连接 hosted service，否则 repo data 不应该发送到 Mainline Cloud。
+
+### Hub 架构视图
+
+`mainline hub open` 和 `mainline hub export` 默认从 `HEAD` 读取 Git 跟踪的文件。
+用 `--architecture-ref <分支或提交>` 查看指定版本，用
+`--architecture-base <版本>` 比较两个版本的团队设计。
+
+```sh
+mainline hub export ./mainline-hub --architecture-ref HEAD --architecture-base origin/main
+```
+
+「当前代码」按目录组织文件，从仓库内 Go import 提取依赖和导入方文件。
+运行时调用、部署拓扑、构建标签和依赖注入需要另行核验。「影响范围」把
+intent 涉及的文件映射到页面注明的架构快照。
+
+「团队设计」读取该版本的 `.mainline/architecture.json`。组件用稳定的
+`id` 标识，通过 `paths` 关联仓库内文件或目录。关系用 `from`、`to`、
+`label` 描述，可通过 `evidence` 列出依据，也可用 `intent` 链接到
+Mainline 决策。参考本仓库的同步样板，通过正常 PR 修改团队设计。

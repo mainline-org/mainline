@@ -24,6 +24,8 @@ import (
 // internal/hub/model.go) is the contract we plan to keep.
 
 var (
+	hubArchitectureRef           string
+	hubArchitectureBase          string
 	hubExportOpen                bool
 	hubExternalContributionsPath string
 )
@@ -158,11 +160,13 @@ func buildHubExportOptions(svc *engine.Service, out string) hub.ExportOptions {
 		source.LastSyncAt = lastSync.At
 	}
 	return hub.ExportOptions{
-		OutputDir:      out,
-		CoverageRows:   covRows,
-		CoverageWindow: covWin,
-		Source:         source,
-		SiblingDrafts:  hubSiblingDrafts(svc.SiblingDraftsForCLI()),
+		ArchitectureRef:  hubArchitectureRef,
+		ArchitectureBase: hubArchitectureBase,
+		OutputDir:        out,
+		CoverageRows:     covRows,
+		CoverageWindow:   covWin,
+		Source:           source,
+		SiblingDrafts:    hubSiblingDrafts(svc.SiblingDraftsForCLI()),
 	}
 }
 
@@ -334,5 +338,9 @@ func init() {
 		"JSON file of imported/inferred external PR contributions to show in Hub")
 	hubOpenCmd.Flags().StringVar(&hubExternalContributionsPath, "external-contributions", "",
 		"JSON file of imported/inferred external PR contributions to show in Hub")
+	for _, cmd := range []*cobra.Command{hubExportCmd, hubOpenCmd} {
+		cmd.Flags().StringVar(&hubArchitectureRef, "architecture-ref", "HEAD", "commit or branch to visualize")
+		cmd.Flags().StringVar(&hubArchitectureBase, "architecture-base", "", "compare team architecture with this Git revision")
+	}
 	hubCmd.AddCommand(hubExportCmd, hubOpenCmd)
 }

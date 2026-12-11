@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -41,6 +42,9 @@ var tplIntents string
 
 //go:embed templates/risks.html
 var tplRisks string
+
+//go:embed templates/architecture.html
+var tplArchitecture string
 
 //go:embed templates/graph.html
 var tplGraph string
@@ -95,6 +99,7 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 	}
 
 	render := func(rel, name string, ctx pageCtx) error {
+		ctx.Architecture = m.Architecture
 		ctx.Lang = lang
 		ctx.Source = m.Source
 		ctx.SiblingDrafts = m.SiblingDrafts
@@ -140,6 +145,16 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 	}
 	if err := render("risks.html", "risks", risksCtx(m, intentByID)); err != nil {
 		return err
+	}
+	if m.Architecture != nil {
+		ctx := pageCtx{
+			Title: translate(lang, "nav.architecture"), NavActive: "architecture",
+			GeneratedAt: m.GeneratedAt, MainHead: m.MainHead, Architecture: m.Architecture,
+			KnownIntents: intentByID, IntentPrefix: "intents/",
+		}
+		if err := render("architecture.html", "architecture", ctx); err != nil {
+			return err
+		}
 	}
 	if err := render("graph.html", "graph", graphCtx(m, intentByID)); err != nil {
 		return err
@@ -226,6 +241,20 @@ func otherLang(lang string) string {
 
 func buildTemplates() (*template.Template, error) {
 	funcs := template.FuncMap{
+		"archImpact": func(graph architectureGraph, page pageCtx) architectureImpactContext {
+			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents}
+		},
+		"archAnchor": func(kind, id string) string {
+			return fmt.Sprintf("%s-%x", kind, sha256.Sum256([]byte(id)))
+		},
+		"archName": func(graph architectureGraph, id string) string {
+			for _, node := range graph.Nodes {
+				if node.ID == id {
+					return node.Name
+				}
+			}
+			return id
+		},
 		"shortID":        shortID,
 		"shortCommit":    shortCommit,
 		"fileSlug":       fileSlug,
@@ -242,7 +271,7 @@ func buildTemplates() (*template.Template, error) {
 		"tHealth":        translateHealthLabel,
 	}
 	tpl := template.New("hub").Funcs(funcs)
-	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest} {
+	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest, tplArchitecture} {
 		var err error
 		tpl, err = tpl.Parse(src)
 		if err != nil {
@@ -269,12 +298,17 @@ func renderTo(path string, tpl *template.Template, name string, data any) error 
 // actors/*.html). Templates concatenate it before any href so the
 // site is fully relative — no Origin assumed.
 type pageCtx struct {
-	Title       string
-	GeneratedAt string
-	MainBranch  string
-	MainHead    string
-	NavActive   string
-	RootPath    string
+	Architecture *architectureView
+	CodeImpact   architectureGraph
+	DesignImpact architectureGraph
+	KnownIntents map[string]HubIntent
+	IntentPrefix string
+	Title        string
+	GeneratedAt  string
+	MainBranch   string
+	MainHead     string
+	NavActive    string
+	RootPath     string
 
 	// LangRoot is the relative path back to the same-language top-
 	// level (where index/open/etc live). Used by the sidebar nav so
@@ -453,16 +487,21 @@ func intentCtx(m *HubModel, in HubIntent, byID map[string]HubIntent) pageCtx {
 			links = append(links, linkFor(byID, r.To, "supersedes "))
 		}
 	}
-	return pageCtx{
-		Title:       in.ID,
-		GeneratedAt: m.GeneratedAt,
-		MainBranch:  m.MainBranch,
-		MainHead:    m.MainHead,
-		NavActive:   "intent",
-		RootPath:    "../",
-		Intent:      &in,
-		IntentLinks: links,
+	ctx := pageCtx{
+		Title:        in.ID,
+		GeneratedAt:  m.GeneratedAt,
+		MainBranch:   m.MainBranch,
+		MainHead:     m.MainHead,
+		NavActive:    "intent",
+		RootPath:     "../",
+		Intent:       &in,
+		IntentLinks:  links,
+		KnownIntents: byID,
 	}
+	if m.Architecture != nil {
+		ctx.CodeImpact, ctx.DesignImpact = architectureImpact(m.Architecture.Snapshot, in.FilesTouched)
+	}
+	return ctx
 }
 
 func fileCtx(m *HubModel, f HubFileEntry, byID map[string]HubIntent) pageCtx {

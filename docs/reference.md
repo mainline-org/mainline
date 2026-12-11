@@ -751,3 +751,30 @@ infrastructure and brand rights stay protected.
 
 Repository data should not be sent to Mainline Cloud unless a user explicitly
 connects a hosted service.
+
+### Architecture in Hub
+
+`mainline hub open` and `mainline hub export` include an Architecture page. By
+default they scan tracked files at `HEAD`. Use `--architecture-ref <branch-or-commit>`
+to inspect another revision and `--architecture-base <revision>` to compare
+the two revisions' team designs:
+
+```sh
+mainline hub export ./mainline-hub --architecture-ref HEAD --architecture-base origin/main
+```
+
+The Current code view groups tracked files by directory and links Go packages
+using repository-local imports. Import evidence names the importing files.
+Test code and vendored code are excluded from import analysis. This scan does
+not resolve deployment topology, runtime traffic, build tags, or dependency
+injection. The intent page maps touched paths to the selected architecture
+snapshot, whose commit it displays alongside the impact.
+
+To maintain a team design, commit `.mainline/architecture.json` through the
+usual review process. A component has a stable `id`, a `name`, an optional
+`description`, and optional repository-relative `paths` (a file or directory
+prefix). A relationship has `from` and `to` component IDs, a `label`, and optional
+`evidence` paths. Either can include an `intent` ID that links to its decisions
+when the intent is available in Hub. See this repository's architecture file
+for the sync and pin example. Use the Current code view as an inventory when
+adding components to the team design.

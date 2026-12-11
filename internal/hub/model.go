@@ -28,6 +28,7 @@ import "github.com/mainline-org/mainline/internal/domain"
 type HubModel struct {
 	GeneratedAt   string             `json:"generated_at"`
 	MainBranch    string             `json:"main_branch"`
+	Architecture  *architectureView  `json:"architecture,omitempty"`
 	MainHead      string             `json:"main_head"`
 	Source        HubSource          `json:"source"`
 	Dashboard     HubDashboard       `json:"dashboard"`
