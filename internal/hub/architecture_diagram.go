@@ -10,6 +10,12 @@ type architectureDiagram struct {
 	Edges  []diagramEdge
 	Width  int
 	Height int
+	Groups []diagramGroup
+}
+
+type diagramGroup struct {
+	Name                string
+	X, Y, Width, Height int
 }
 
 type diagramNode struct {
@@ -22,8 +28,11 @@ type diagramNode struct {
 }
 
 type diagramEdge struct {
-	Path  string
-	Label string
+	Path    string
+	Label   string
+	Targets string
+	Anchor  string
+	Changed bool
 }
 
 type architectureActivity struct {
@@ -35,37 +44,28 @@ type architectureActivity struct {
 const diagramNodeWidth = 184
 const diagramNodeHeight = 56
 
-func systemDiagram(graph architectureGraph, source string, limit int) architectureDiagram {
+func systemDiagram(graph architectureGraph, source string, limit int, changes ...architectureRelationshipChange) architectureDiagram {
 	if limit > 0 && len(graph.Nodes) > limit {
 		graph.Nodes = graph.Nodes[:limit]
 	}
 	diagram := architectureDiagram{Height: 82}
-	nextRow := [5]int{}
 	positions := make(map[string]diagramNode)
-	columns := make(map[int]int)
+	groups := make(map[string]string)
 	if source == "system" {
-		for _, node := range graph.Nodes {
-			columns[architectureColumn(node.Kind)] = 0
-		}
-		index := 0
-		for kind := range nextRow {
-			if _, ok := columns[kind]; ok {
-				columns[kind] = index
-				index++
+		for _, edge := range graph.Edges {
+			if edge.Label == "creates worker in service process" {
+				dir, _, _ := strings.Cut(edge.From, ":")
+				groups[dir] = dir + " · Encore"
 			}
 		}
 	}
-	for i, node := range graph.Nodes {
-		column := i % 4
-		if source == "system" {
-			column = columns[architectureColumn(node.Kind)]
-		}
+	nextY := 14
+	place := func(node architectureNode, x, y int) {
 		position := diagramNode{
 			Anchor: architectureAnchor(source, node.ID),
 			Name:   node.Name, Label: diagramLabel(node.Name), Kind: node.Kind,
-			X: 12 + column*218, Y: 14 + nextRow[column]*84,
+			X: x, Y: y,
 		}
-		nextRow[column]++
 		if right := position.X + diagramNodeWidth + 12; right > diagram.Width {
 			diagram.Width = right
 		}
@@ -75,23 +75,88 @@ func systemDiagram(graph architectureGraph, source string, limit int) architectu
 			diagram.Height = bottom
 		}
 	}
+	for _, node := range graph.Nodes {
+		if groups[node.Group] == "" {
+			continue
+		}
+		if _, placed := positions[node.ID]; placed {
+			continue
+		}
+		columns := 0
+		for _, member := range graph.Nodes {
+			if member.Group == node.Group {
+				place(member, 26+columns*218, nextY+31)
+				columns++
+			}
+		}
+		width := 28 + (columns-1)*218 + diagramNodeWidth
+		diagram.Groups = append(diagram.Groups, diagramGroup{groups[node.Group], 12, nextY, width, 101})
+		diagram.Width = max(diagram.Width, 24+width)
+		nextY += 126
+	}
+	loose := 0
+	for _, node := range graph.Nodes {
+		if _, placed := positions[node.ID]; placed {
+			continue
+		}
+		x, y := 26+loose%4*218, nextY+loose/4*84
+		if node.Kind == "external-service" && len(diagram.Groups) == 1 {
+			x += 218
+		}
+		place(node, x, y)
+		loose++
+	}
 	// The diagram summarizes connectivity. The adjacent relationship list
 	// keeps each operation and its exact source evidence separately.
-	drawn := make(map[[2]string]bool)
+	drawn := make(map[[2]string]int)
+	added := make(map[string]bool)
+	for _, change := range changes {
+		if change.Status == "added" {
+			added[change.Edge.key()] = true
+		}
+	}
 	for _, edge := range graph.Edges {
 		from, haveFrom := positions[edge.From]
 		to, haveTo := positions[edge.To]
 		key := [2]string{edge.From, edge.To}
-		if !haveFrom || !haveTo || drawn[key] {
+		if !haveFrom || !haveTo {
 			continue
 		}
-		drawn[key] = true
+		anchor := architectureAnchor("relationship", edge.key())
+		if index, exists := drawn[key]; exists {
+			diagram.Edges[index].Targets += " " + anchor
+			if added[edge.key()] {
+				diagram.Edges[index].Changed = true
+				diagram.Edges[index].Anchor = anchor
+			}
+			continue
+		}
+		drawn[key] = len(diagram.Edges)
 		x1, x2 := from.X+diagramNodeWidth, to.X-7
 		if from.X > to.X {
 			x1, x2 = from.X, to.X+diagramNodeWidth+7
 		}
 		y1, y2 := from.Y+diagramNodeHeight/2, to.Y+diagramNodeHeight/2
 		mid := (x1 + x2) / 2
+		if from.Y == to.Y && (from.X-to.X > 218 || to.X-from.X > 218) {
+			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
+			top := from.Y - 11
+			diagram.Edges = append(diagram.Edges, diagramEdge{
+				Path:  fmt.Sprintf("M%d %d V%d H%d V%d", x1, from.Y, top, x2, to.Y-7),
+				Label: from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
+			})
+			continue
+		}
+		if from.Y < to.Y && to.Kind == "external-service" {
+			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
+			y1, y2 = from.Y+diagramNodeHeight, to.Y-7
+			knee := (y1 + y2) / 2
+			diagram.Edges = append(diagram.Edges, diagramEdge{
+				Path:  fmt.Sprintf("M%d %d V%d H%d V%d", x1, y1, knee, x2, y2),
+				Label: from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
+			})
+			continue
+		}
 		if from.X == to.X {
 			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
 			y1, y2 = from.Y+diagramNodeHeight, to.Y-7
@@ -101,26 +166,14 @@ func systemDiagram(graph architectureGraph, source string, limit int) architectu
 			mid = x1
 		}
 		diagram.Edges = append(diagram.Edges, diagramEdge{
-			Path:  fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, mid, y1, mid, y2, x2, y2),
-			Label: from.Name + " → " + to.Name,
+			Path:    fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, mid, y1, mid, y2, x2, y2),
+			Label:   from.Name + " → " + to.Name,
+			Targets: anchor,
+			Anchor:  anchor,
+			Changed: added[edge.key()],
 		})
 	}
 	return diagram
-}
-
-func architectureColumn(kind string) int {
-	switch kind {
-	case "encore-api":
-		return 0
-	case "temporal-client":
-		return 1
-	case "external-service":
-		return 2
-	case "temporal-worker":
-		return 3
-	default:
-		return 4
-	}
 }
 
 func diagramLabel(name string) string {
@@ -136,6 +189,11 @@ func recentArchitectureActivity(snapshot architectureSnapshot, diagram architect
 	for _, node := range diagram.Nodes {
 		visible[node.Anchor] = true
 	}
+	for _, edge := range diagram.Edges {
+		for _, anchor := range strings.Fields(edge.Targets) {
+			visible[anchor] = true
+		}
+	}
 	var activity []architectureActivity
 	for _, intent := range intents {
 		if intent.Status != "merged" && intent.Status != "proposed" {
@@ -148,6 +206,19 @@ func recentArchitectureActivity(snapshot architectureSnapshot, diagram architect
 				targets = append(targets, anchor)
 			}
 		}
+		for _, edge := range snapshot.System.Edges {
+			anchor := architectureAnchor("relationship", edge.key())
+			if !visible[anchor] {
+				continue
+			}
+			for _, ref := range edge.Evidence {
+				file, _ := architectureReference(ref)
+				if containsArchitectureFile(intent.FilesTouched, file) {
+					targets = append(targets, anchor)
+					break
+				}
+			}
+		}
 		if len(targets) == 0 {
 			continue
 		}
@@ -157,4 +228,13 @@ func recentArchitectureActivity(snapshot architectureSnapshot, diagram architect
 		}
 	}
 	return activity
+}
+
+func containsArchitectureFile(files []string, target string) bool {
+	for _, file := range files {
+		if file == target {
+			return true
+		}
+	}
+	return false
 }

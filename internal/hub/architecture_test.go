@@ -159,7 +159,25 @@ func billWorkflow(ctx workflow.Context) {}
 		t.Fatalf("workflow implementation should map to the workflow only: %+v", impact)
 	}
 	overview := systemDiagram(graph, "system", 0)
-	if len(overview.Nodes) != 5 || len(overview.Edges) != 4 {
+	if len(overview.Nodes) != 5 || len(overview.Edges) != 5 || len(overview.Groups) != 1 {
 		t.Fatalf("diagram should deduplicate parallel connections: %+v", overview)
+	}
+}
+
+func TestSystemRelationshipChangesKeepSourceEvidence(t *testing.T) {
+	old := architectureEdge{From: "client", To: "temporal", Label: "signals workflow", Evidence: []string{"client.go:1"}}
+	moved := old
+	moved.Evidence = []string{"client.go:8"}
+	added := architectureEdge{From: "client", To: "temporal", Label: "signals workflow via RPC with request ID", Evidence: []string{"client.go:12"}}
+	before := architectureGraph{Edges: []architectureEdge{old}}
+	after := architectureGraph{Nodes: []architectureNode{{ID: "client"}, {ID: "temporal"}}, Edges: []architectureEdge{moved, added}}
+	changes := relationshipChanges(before, after)
+	if len(changes) != 1 || changes[0].Status != "added" || changes[0].Edge.Evidence[0] != "client.go:12" {
+		t.Fatalf("only the new operation should show as added: %+v", changes)
+	}
+	diagram := systemDiagram(after, "system", 0, changes...)
+	if len(diagram.Edges) != 1 || !diagram.Edges[0].Changed ||
+		diagram.Edges[0].Anchor != architectureAnchor("relationship", added.key()) {
+		t.Fatalf("diagram should highlight and link to the new operation: %+v", diagram.Edges)
 	}
 }

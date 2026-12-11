@@ -109,10 +109,11 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 			case "index":
 				source, graph := snapshot.Overview()
 				ctx.SystemDiagramSource = source
-				ctx.SystemDiagram = systemDiagram(graph, source, 12)
+				ctx.SystemDiagram = systemDiagram(graph, source, 12, m.Architecture.SystemChanges...)
 				ctx.ArchitectureActivity = recentArchitectureActivity(snapshot, ctx.SystemDiagram, m.Intents)
 			case "architecture":
-				ctx.SystemDiagram = systemDiagram(snapshot.System, "system", 0)
+				ctx.SystemDiagramSource = "system"
+				ctx.SystemDiagram = systemDiagram(snapshot.System, "system", 0, m.Architecture.SystemChanges...)
 				ctx.SystemComponentNames = componentNames(snapshot.System)
 			}
 		}
@@ -265,11 +266,21 @@ func buildTemplates() (*template.Template, error) {
 			return &in
 		},
 		"archImpact": func(graph architectureGraph, page pageCtx) architectureImpactContext {
-			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents}
+			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents, Page: page}
 		},
 		"archAnchor": architectureAnchor,
-		"sysLabel":   systemArchitectureLabel,
-		"add":        func(a, b int) int { return a + b },
+		"sourceRef": func(page pageCtx, commit, ref string) map[string]string {
+			return map[string]string{"URL": architectureSourceLink(page, commit, ref), "Ref": ref}
+		},
+		"edgeAnchor": func(edge architectureEdge) string { return architectureAnchor("relationship", edge.key()) },
+		"changeRevision": func(view *architectureView, change architectureRelationshipChange) string {
+			if change.Status == "removed" {
+				return view.Comparison.Commit
+			}
+			return view.Snapshot.Commit
+		},
+		"sysLabel": systemArchitectureLabel,
+		"add":      func(a, b int) int { return a + b },
 		"archName": func(graph architectureGraph, id string) string {
 			for _, node := range graph.Nodes {
 				if node.ID == id {

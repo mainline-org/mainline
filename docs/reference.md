@@ -790,10 +790,20 @@ Team-authored design and static Go imports remain available in Architecture.
 ```sh
 mainline architecture --ref HEAD
 mainline architecture show fees:temporal-worker
+mainline architecture flows CloseBill
 mainline architecture diff --base origin/main
 mainline architecture --json
 mainline context --files fees/workflow.go
 ```
 
 The system view describes supported source patterns at the selected commit.
-Uncommitted files and production topology are outside that snapshot.
+Encore components initialized together appear inside a service process.
+Inferred business flows link HTTP handlers to matching Temporal Signals
+and receivers. Each step links to source at the selected commit.
+
+Export the Hub with `--architecture-base <revision>` to see added and removed
+system relationships. Added relationships are highlighted on the graph.
+Hub links to GitHub or GitLab when the revision is available from origin.
+For local commits and repositories, it exports short, numbered excerpts
+from the referenced commit. Review those excerpts before sharing an export.
+The scan works on committed files and does not observe production traffic.

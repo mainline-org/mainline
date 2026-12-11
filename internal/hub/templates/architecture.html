@@ -3,6 +3,8 @@
 <p class="lead">{{t .Lang "arch.revision"}} <code>{{.Architecture.Snapshot.Commit}}</code></p>
 <nav class="architecture-nav" aria-label="{{t .Lang "nav.architecture"}}">
   <a href="#system">{{t .Lang "arch.system"}}</a>
+  {{if .Architecture.Snapshot.Flows}}<a href="#system-flows">{{t .Lang "arch.flows"}}</a>{{end}}
+  {{if .Architecture.SystemChanges}}<a href="#system-changes">{{t .Lang "arch.system_changes"}}</a>{{end}}
   <a href="#code">{{t .Lang "arch.code"}}</a>
   <a href="#team-design">{{t .Lang "arch.design"}}</a>
   {{if .Architecture.Comparison}}<a href="#design-diff">{{t .Lang "arch.diff"}}</a>{{end}}
@@ -17,7 +19,7 @@
     <article class="architecture-component" id="{{archAnchor "system" .ID}}">
       <h3>{{.Name}}</h3>
       {{if .Group}}<p class="muted">{{t $.Lang "arch.source_package"}} <code>{{.Group}}</code></p>{{end}}
-      {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>
+      {{if .Evidence}}<ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>
       {{else if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
     </article>
     {{end}}
@@ -25,9 +27,9 @@
   <h3>{{t .Lang "arch.system_connections"}}</h3>
   <ul class="architecture-edges">
     {{range .Architecture.Snapshot.System.Edges}}
-    <li><details>
+    <li id="{{edgeAnchor .}}"><details>
       <summary><strong>{{index $.SystemComponentNames .From}}</strong><span class="architecture-arrow">{{sysLabel $.Lang .Label}} →</span><strong>{{index $.SystemComponentNames .To}}</strong></summary>
-      {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+      {{if .Evidence}}<ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>{{end}}
     </details></li>
     {{end}}
   </ul>
@@ -35,6 +37,39 @@
   <p>{{t .Lang "arch.system_empty"}}</p>
   {{end}}
 </section>
+{{if .Architecture.SystemChanges}}
+<section id="system-changes" class="architecture-section">
+  <h2>{{t .Lang "arch.system_changes"}}</h2>
+  <p>{{t .Lang "arch.base"}} <code>{{shortCommit .Architecture.Comparison.Commit}}</code> → <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></p>
+  <ul class="architecture-edges">
+    {{range .Architecture.SystemChanges}}
+    {{$revision := changeRevision $.Architecture .}}
+    <li class="architecture-component">
+      <strong>{{sysLabel $.Lang .Status}}</strong> · <code>{{.Edge.From}}</code> → <code>{{.Edge.To}}</code> · {{sysLabel $.Lang .Edge.Label}}
+      {{if .Edge.Evidence}}<ul>{{range .Edge.Evidence}}<li>{{template "architecture-source" (sourceRef $ $revision .)}}</li>{{end}}</ul>{{end}}
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{if .Architecture.Snapshot.Flows}}
+<section id="system-flows" class="architecture-section">
+  <h2>{{t .Lang "arch.flows"}}</h2>
+  <p class="muted">{{t .Lang "arch.flow_scope"}}</p>
+  {{range .Architecture.Snapshot.Flows}}
+  <details class="architecture-component" id="{{archAnchor "flow" .ID}}">
+    <summary><strong>{{.Name}}</strong> <code>{{.Route}}</code></summary>
+    <ol class="architecture-flow">
+      {{range .Steps}}
+      <li>{{sysLabel $.Lang .Label}}
+        <ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>
+      </li>
+      {{end}}
+    </ol>
+  </details>
+  {{end}}
+</section>
+{{end}}
 <section id="code" class="architecture-section">
   <h2>{{t .Lang "arch.code"}}</h2>
   <p class="muted">{{t .Lang "arch.scan_scope"}}</p>
@@ -114,7 +149,7 @@
 {{range .Graph.Edges}}
   <li><details>
     <summary class="architecture-edge"><strong>{{archName $view.Graph .From}}</strong><span class="architecture-arrow">{{if eq .Label "go-import"}}{{t $view.Lang "arch.import_label"}}{{else}}{{.Label}}{{end}} →</span><strong>{{archName $view.Graph .To}}</strong></summary>
-    {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    {{if .Evidence}}<ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $view.Page $view.Page.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>{{end}}
     {{with archDecision $view.Intents .Intent}}<p><a href="{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
   </details></li>
 {{end}}
@@ -130,8 +165,14 @@
       <path class="system-arrowhead" d="M0 0 L8 4 L0 8 z"/>
     </marker>
   </defs>
+  {{range .SystemDiagram.Groups}}
+    <rect class="system-boundary" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}" rx="10"/>
+    <text class="system-boundary-title" x="{{add .X 14}}" y="{{add .Y 18}}">{{.Name}} · {{t $.Lang "arch.process"}}</text>
+  {{end}}
   {{range .SystemDiagram.Edges}}
-    <path class="system-connection" d="{{.Path}}" marker-end="url(#system-arrow)"><title>{{.Label}}</title></path>
+    {{if eq $.SystemDiagramSource "system"}}<a href="architecture.html#{{.Anchor}}" aria-label="{{.Label}}">{{end}}
+    <path class="system-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" d="{{.Path}}" marker-end="url(#system-arrow)"><title>{{.Label}}</title></path>
+    {{if eq $.SystemDiagramSource "system"}}</a>{{end}}
   {{end}}
   {{range .SystemDiagram.Nodes}}
     <a href="architecture.html#{{.Anchor}}" class="system-node {{.Kind}}" data-system-node="{{.Anchor}}" aria-label="{{.Name}}">
@@ -143,4 +184,8 @@
   {{end}}
 </svg>
 </div>
+{{end}}
+
+{{define "architecture-source"}}
+{{if .URL}}<a href="{{.URL}}"><code>{{.Ref}}</code></a>{{else}}<code>{{.Ref}}</code>{{end}}
 {{end}}

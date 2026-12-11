@@ -85,6 +85,10 @@ var translations = map[string]map[string]string{
 	"nav.data":             {LangEN: "Data", LangZH: "数据"},
 
 	// System architecture
+	"arch.flows":              {LangEN: "Business flows", LangZH: "业务流程"},
+	"arch.flow_scope":         {LangEN: "Possible paths inferred from handlers and named Temporal Signals at this revision.", LangZH: "根据此版本的 API 处理函数和 Temporal Signal 推断的可能路径。"},
+	"arch.system_changes":     {LangEN: "Relationship changes", LangZH: "关系变更"},
+	"arch.process":            {LangEN: "service process", LangZH: "服务进程"},
 	"arch.system":             {LangEN: "System architecture", LangZH: "系统架构"},
 	"arch.open":               {LangEN: "Open architecture", LangZH: "打开架构"},
 	"arch.related_changes":    {LangEN: "Related changes in this view", LangZH: "相关变更"},
@@ -359,6 +363,24 @@ func translate(lang, key string) string {
 func systemArchitectureLabel(lang, label string) string {
 	if lang == LangZH {
 		switch label {
+		case "creates worker in service process":
+			return "在服务进程内创建 Worker"
+		case "signals workflow via RPC":
+			return "通过 RPC 提交 Signal"
+		case "signals workflow via RPC with request ID":
+			return "通过 RPC 提交带请求 ID 的 Signal"
+		case "added":
+			return "新增"
+		case "removed":
+			return "移除"
+		case "Accept HTTP request":
+			return "接收 HTTP 请求"
+		case "Create close command":
+			return "构造关账命令"
+		case "Send Temporal Signal":
+			return "发送 Temporal Signal"
+		case "Freeze bill by recording closure":
+			return "写入关账时间，冻结账单"
 		case "encore-api":
 			return "Encore HTTP API"
 		case "temporal-client":

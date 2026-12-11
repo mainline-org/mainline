@@ -19,16 +19,19 @@ const (
 // systemScan finds source-level framework roles. A discovered integration
 // is a code observation, not an assertion about a live deployment.
 type systemScan struct {
-	nodes        map[string]architectureNode
-	edges        map[[3]string]architectureEdge
-	constructors map[string]string
-	functions    map[string]string
+	nodes         map[string]architectureNode
+	edges         map[[3]string]architectureEdge
+	constructors  map[string]string
+	functions     map[string]string
+	flowFacts     map[string][]flowFunction
+	encoreWorkers map[string]string
 }
 
 func newSystemScan() *systemScan {
 	return &systemScan{
 		nodes: make(map[string]architectureNode), edges: make(map[[3]string]architectureEdge),
 		constructors: make(map[string]string), functions: make(map[string]string),
+		flowFacts: make(map[string][]flowFunction), encoreWorkers: make(map[string]string),
 	}
 }
 
@@ -61,9 +64,6 @@ func addEvidence(items []string, value string) []string {
 }
 
 func (s *systemScan) scan(filename string, body []byte) {
-	if !strings.Contains(string(body), "encore:") && !strings.Contains(string(body), "go.temporal.io/sdk/") {
-		return
-	}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, body, parser.ParseComments)
 	if err != nil {
@@ -99,6 +99,7 @@ func (s *systemScan) scan(filename string, body []byte) {
 			s.functions[dir+":workflow:"+fn.Name.Name] = evidence(fn.Pos())
 		}
 		receiver, receiverType := methodReceiver(fn)
+		facts := newFlowFunction(fn, evidence)
 		if hasDirective(fn.Doc, "//encore:api") {
 			s.node(apiID, file.Name.Name+" HTTP API", "encore-api", group, filename)
 			api := s.nodes[apiID]
@@ -126,6 +127,9 @@ func (s *systemScan) scan(filename string, body []byte) {
 						s.node(workerID, file.Name.Name+" Temporal Worker", "temporal-worker", group, filename)
 						s.node(temporalServer, "Temporal service", "external-service", "", "")
 						s.edge(workerID, temporalServer, "configures a task queue worker", evidence(rhs.Pos()))
+						if fn.Name.Name == "initService" {
+							s.encoreWorkers[dir] = evidence(rhs.Pos())
+						}
 					}
 					if sdkCall(rhs, aliases, temporalClientImport, "Dial", "DialContext", "NewLazyClient") {
 						s.node(clientID, file.Name.Name+" Temporal Client", "temporal-client", group, filename)
@@ -138,9 +142,20 @@ func (s *systemScan) scan(filename string, body []byte) {
 				}
 
 			case *ast.CallExpr:
+				facts.observeCall(n, aliases, evidence)
 				sel, ok := n.Fun.(*ast.SelectorExpr)
 				if !ok {
 					break
+				}
+				if signal, ok := workflowServiceSignal(n, receiver, clientFields[receiverType]); ok {
+					s.node(clientID, file.Name.Name+" Temporal Client", "temporal-client", group, filename)
+					s.node(temporalServer, "Temporal service", "external-service", "", "")
+					label := "signals workflow via RPC"
+					if signal.requestID {
+						label += " with request ID"
+					}
+					s.edge(clientID, temporalServer, label, evidence(n.Pos()))
+					facts.addSignal(signal.name, evidence(n.Pos()), nonemptySignalField(fn.Body, n, signal.requestField))
 				}
 				if field, ok := sel.X.(*ast.SelectorExpr); ok {
 					if owner, ok := field.X.(*ast.Ident); ok && owner.Name == receiver && clientFields[receiverType][field.Sel.Name] {
@@ -148,6 +163,9 @@ func (s *systemScan) scan(filename string, body []byte) {
 							s.node(clientID, file.Name.Name+" Temporal Client", "temporal-client", group, filename)
 							s.node(temporalServer, "Temporal service", "external-service", "", "")
 							s.edge(clientID, temporalServer, label, evidence(n.Pos()))
+							if sel.Sel.Name == "SignalWorkflow" && len(n.Args) >= 4 {
+								facts.addSignal(signalName(n.Args[3]), evidence(n.Pos()), "")
+							}
 						}
 					}
 				}
@@ -167,9 +185,12 @@ func (s *systemScan) scan(filename string, body []byte) {
 						}
 					}
 				}
+			case *ast.IfStmt:
+				facts.observeClose(n, evidence)
 			}
 			return true
 		})
+		s.flowFacts[dir] = append(s.flowFacts[dir], facts)
 	}
 }
 
@@ -209,6 +230,11 @@ func (s *systemScan) graph() architectureGraph {
 	for dir, source := range s.constructors {
 		if _, ok := s.nodes[dir+":encore-api"]; ok {
 			s.edge(dir+":encore-api", dir+":temporal-client", "initializes service client", source)
+		}
+	}
+	for dir, source := range s.encoreWorkers {
+		if _, ok := s.nodes[dir+":encore-api"]; ok {
+			s.edge(dir+":encore-api", dir+":temporal-worker", "creates worker in service process", source)
 		}
 	}
 	graph := architectureGraph{}

@@ -58,6 +58,9 @@ func newArchitectureCommand() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s → %s · %s\n", displayArchitectureText(edge.From), displayArchitectureText(edge.To), displayArchitectureText(edge.Label))
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "\nmainline architecture show <component> · mainline architecture --json")
+			if len(snapshot.Flows) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "mainline architecture flows")
+			}
 		},
 	}
 	cmd.PersistentFlags().StringVar(&ref, "ref", "HEAD", "Git branch or commit to inspect")
@@ -159,7 +162,48 @@ func newArchitectureCommand() *cobra.Command {
 		},
 	}
 	diff.Flags().StringVar(&base, "base", "HEAD^", "base Git branch or commit")
-	cmd.AddCommand(diff)
+	cmd.AddCommand(diff, &cobra.Command{
+		Use:   "flows [id-or-name]",
+		Short: "Show inferred business flows with source references",
+		Args:  cobra.MaximumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			git, err := read()
+			if err != nil {
+				outputError(err)
+				return
+			}
+			snapshot, err := hub.ReadArchitecture(git, ref)
+			if err != nil {
+				outputError(err)
+				return
+			}
+			flows := snapshot.Flows[:0]
+			for _, flow := range snapshot.Flows {
+				if len(args) == 0 || args[0] == flow.ID || args[0] == flow.Name {
+					flows = append(flows, flow)
+				}
+			}
+			if len(args) != 0 && len(flows) == 0 {
+				outputError(fmt.Errorf("unknown architecture flow %q", args[0]))
+				return
+			}
+			if jsonOutput {
+				outputJSON(map[string]any{"commit": snapshot.Commit, "flows": flows})
+				return
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Business flows at %s\n", snapshot.Commit[:12])
+			if len(flows) == 0 {
+				fmt.Fprintln(out, "No supported flows detected")
+			}
+			for _, flow := range flows {
+				fmt.Fprintf(out, "\n%s · %s\n", displayArchitectureText(flow.Name), displayArchitectureText(flow.Route))
+				for i, step := range flow.Steps {
+					fmt.Fprintf(out, "  %d. %s · %s\n", i+1, displayArchitectureText(step.Label), displayArchitectureText(strings.Join(step.Evidence, ", ")))
+				}
+			}
+		},
+	})
 	return cmd
 }
 

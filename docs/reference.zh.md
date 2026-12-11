@@ -696,9 +696,16 @@ Hub 首页展示当前所选 Git 版本的系统概览。对采用 Encore 和 Te
 ```sh
 mainline architecture --ref HEAD
 mainline architecture show fees:temporal-worker
+mainline architecture flows CloseBill
 mainline architecture diff --base origin/main
 mainline architecture --json
 mainline context --files fees/workflow.go
 ```
 
-扫描基于已提交的 Git 版本。工作区未提交的文件和实际部署拓扑需另行核验。
+图中在同一处初始化的 Encore 组件归入同一个服务进程。流程将 HTTP 入口与匹配的
+Temporal Signal、接收方连接起来，每一步可打开对应提交的源码证据。
+
+导出 Hub 时使用 `--architecture-base <版本>` 可以查看新增和移除的系统关系，
+新增关系会在图上高亮。版本已在 GitHub 或 GitLab 的 origin 上时，证据链接到
+远端文件和行号。本地提交和仓库使用带行号的源码片段，分享导出时请留意其中内容。
+扫描读取已提交的 Git 文件，运行时流量需另行核验。

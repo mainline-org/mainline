@@ -399,6 +399,15 @@ section.commands pre:hover::after { opacity: 0.8; }
 .system-node:hover rect, .system-node:focus rect, .system-node-changed rect { stroke-width: 3; }
 .system-node-changed rect { fill: var(--accent-soft); stroke: var(--accent); }
 .system-node-changed text { text-decoration: underline; }
+.system-boundary { stroke: var(--line-strong); fill: var(--soft); }
+.system-boundary-title { fill: currentColor; font-size: 13px; font-weight: 650; }
+.system-connection { pointer-events: stroke; }
+.system-connection.system-edge-added { stroke: var(--merged); stroke-width: 3; stroke-dasharray: 6 3; }
+.system-connection.system-edge-highlight,
+.system-diagram a:focus .system-connection,
+.system-diagram a:hover .system-connection { stroke: var(--accent); stroke-width: 4; }
+.architecture-edges li:target { outline: 2px solid var(--accent); border-radius: .45rem; }
+.architecture-flow > li { margin-block: .5rem; }
 .architecture-activity ul { margin: .5rem 0 0; padding: 0; list-style: none; }
 .architecture-activity li { margin-block: .4rem; }
 .architecture-activity button { margin-inline-end: .5rem; cursor: pointer; }

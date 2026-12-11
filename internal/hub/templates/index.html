@@ -16,6 +16,12 @@
     </div>
     <a href="architecture.html">{{t .Lang "arch.open"}}</a>
   </header>
+  {{if or .Architecture.Snapshot.Flows .Architecture.SystemChanges}}
+  <nav class="architecture-nav">
+    {{if .Architecture.Snapshot.Flows}}<a href="architecture.html#system-flows">{{t .Lang "arch.flows"}}</a>{{end}}
+    {{if .Architecture.SystemChanges}}<a href="architecture.html#system-changes">{{len .Architecture.SystemChanges}} · {{t .Lang "arch.system_changes"}}</a>{{end}}
+  </nav>
+  {{end}}
   {{if .SystemDiagram.Nodes}}
     {{if eq .SystemDiagramSource "design"}}<p class="muted">{{t .Lang "arch.authored_overview"}}</p>{{end}}
     {{if eq .SystemDiagramSource "code"}}<p class="muted">{{t .Lang "arch.code_overview"}}</p>{{end}}

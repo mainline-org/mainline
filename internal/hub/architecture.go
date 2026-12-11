@@ -37,36 +37,68 @@ type architectureEdge struct {
 	Intent   string   `json:"intent,omitempty"`
 }
 
+func (e architectureEdge) key() string { return e.From + "\x00" + e.To + "\x00" + e.Label }
+
 type architectureGraph struct {
 	Nodes []architectureNode `json:"components"`
 	Edges []architectureEdge `json:"relationships"`
 }
 
 type architectureSnapshot struct {
-	System         architectureGraph `json:"system"`
-	Commit         string            `json:"commit"`
-	Code           architectureGraph `json:"code"`
-	Design         architectureGraph `json:"design"`
-	HasDesign      bool              `json:"has_design"`
-	SkippedGoFiles int               `json:"skipped_go_files,omitempty"`
+	System         architectureGraph  `json:"system"`
+	Flows          []architectureFlow `json:"flows,omitempty"`
+	Commit         string             `json:"commit"`
+	Code           architectureGraph  `json:"code"`
+	Design         architectureGraph  `json:"design"`
+	HasDesign      bool               `json:"has_design"`
+	SkippedGoFiles int                `json:"skipped_go_files,omitempty"`
 }
 
 type architectureImpactContext struct {
 	Graph   architectureGraph
 	Lang    string
 	Intents map[string]HubIntent
+	Page    pageCtx
 }
 
 type architectureComparison struct {
-	Commit  string   `json:"base_commit"`
-	Added   []string `json:"added,omitempty"`
-	Removed []string `json:"removed,omitempty"`
-	Updated []string `json:"updated,omitempty"`
+	Commit        string                           `json:"base_commit"`
+	Added         []string                         `json:"added,omitempty"`
+	Removed       []string                         `json:"removed,omitempty"`
+	Updated       []string                         `json:"updated,omitempty"`
+	Relationships []architectureRelationshipChange `json:"relationships,omitempty"`
+}
+
+type architectureRelationshipChange struct {
+	Status string           `json:"status"`
+	Edge   architectureEdge `json:"relationship"`
+}
+
+func relationshipChanges(before, after architectureGraph) []architectureRelationshipChange {
+	var changes []architectureRelationshipChange
+	oldEdges, newEdges := make(map[string]bool), make(map[string]bool)
+	for _, edge := range before.Edges {
+		oldEdges[edge.key()] = true
+	}
+	for _, edge := range after.Edges {
+		newEdges[edge.key()] = true
+		if !oldEdges[edge.key()] {
+			changes = append(changes, architectureRelationshipChange{"added", edge})
+		}
+	}
+	for _, edge := range before.Edges {
+		if !newEdges[edge.key()] {
+			changes = append(changes, architectureRelationshipChange{"removed", edge})
+		}
+	}
+	return changes
 }
 
 type architectureView struct {
-	Snapshot   architectureSnapshot    `json:"snapshot"`
-	Comparison *architectureComparison `json:"comparison,omitempty"`
+	Snapshot      architectureSnapshot             `json:"snapshot"`
+	Comparison    *architectureComparison          `json:"comparison,omitempty"`
+	SystemChanges []architectureRelationshipChange `json:"system_changes,omitempty"`
+	sources       map[string]architectureSource
 }
 
 func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error) {
@@ -110,6 +142,7 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 	system := newSystemScan()
 	snapshot.Code, snapshot.SkippedGoFiles, err = scanArchitecture(files, batch.Read, system)
 	snapshot.System = system.graph()
+	snapshot.Flows = system.flows()
 	return snapshot, err
 }
 
@@ -352,8 +385,10 @@ func CompareArchitecture(before, after architectureSnapshot) map[string]*archite
 		}
 		return result
 	}
+	system := compareArchitectureGraphs(before.Commit, systemTopology(before.System), systemTopology(after.System))
+	system.Relationships = relationshipChanges(before.System, after.System)
 	return map[string]*architectureComparison{
-		"system": compareArchitectureGraphs(before.Commit, systemTopology(before.System), systemTopology(after.System)),
+		"system": system,
 		"design": compareArchitecture(before, after),
 		"code":   compareArchitectureGraphs(before.Commit, systemTopology(before.Code), systemTopology(after.Code)),
 	}
