@@ -905,6 +905,9 @@ func writeSite(dir string, m *HubModel) error {
 	if err := writeAsset(dir, "assets/style.css", embeddedCSS); err != nil {
 		return err
 	}
+	if err := writeAsset(dir, "assets/architecture.js", embeddedArchitectureJS); err != nil {
+		return err
+	}
 	if err := writeAsset(dir, "assets/search.js", embeddedSearchJS); err != nil {
 		return err
 	}

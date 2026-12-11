@@ -1,5 +1,7 @@
 package hub
 
+import "strings"
+
 // Hub UI internationalisation. Keeps the same model and rendering
 // pipeline; renders the static site twice, once per supported
 // language. The intent CONTENT (intent title / what / why /
@@ -81,6 +83,18 @@ var translations = map[string]map[string]string{
 	"arch.decisions":       {LangEN: "Read the recorded decisions", LangZH: "查看已记录的决策"},
 	"nav.relationships":    {LangEN: "Relationships", LangZH: "关系图"},
 	"nav.data":             {LangEN: "Data", LangZH: "数据"},
+
+	// System architecture
+	"arch.system":             {LangEN: "System architecture", LangZH: "系统架构"},
+	"arch.open":               {LangEN: "Open architecture", LangZH: "打开架构"},
+	"arch.related_changes":    {LangEN: "Related changes in this view", LangZH: "相关变更"},
+	"arch.highlight":          {LangEN: "Highlight", LangZH: "高亮"},
+	"arch.code_overview":      {LangEN: "Showing tracked components and repository-local Go imports.", LangZH: "此图展示 Git 跟踪的代码组件及仓库内的 Go 导入关系。"},
+	"arch.authored_overview":  {LangEN: "A versioned team design is available at this revision.", LangZH: "此版本提供团队维护的架构设计。"},
+	"arch.system_empty":       {LangEN: "No supported framework roles were detected in this Git revision.", LangZH: "此 Git 版本未检测到受支持的框架角色。"},
+	"arch.system_scope":       {LangEN: "Roles and relationships are derived from Go source. Live deployment and traffic require separate verification.", LangZH: "组件和关系来自 Go 源码。实际部署与流量需另行核验。"},
+	"arch.source_package":     {LangEN: "Source package", LangZH: "源码包"},
+	"arch.system_connections": {LangEN: "Relationships and source evidence", LangZH: "关系与源码证据"},
 
 	// Dashboard (index page)
 	"dashboard.eyebrow": {
@@ -340,4 +354,40 @@ func translate(lang, key string) string {
 		}
 	}
 	return "[" + key + "]"
+}
+
+func systemArchitectureLabel(lang, label string) string {
+	if lang == LangZH {
+		switch label {
+		case "encore-api":
+			return "Encore HTTP API"
+		case "temporal-client":
+			return "Temporal 客户端"
+		case "temporal-worker":
+			return "Temporal Worker"
+		case "temporal-workflow":
+			return "Temporal Workflow"
+		case "external-service":
+			return "外部服务"
+		case "initializes service client":
+			return "初始化服务客户端"
+		case "connects to Temporal":
+			return "连接 Temporal"
+		case "starts workflow":
+			return "启动 Workflow"
+		case "signals workflow":
+			return "提交 Signal"
+		case "queries workflow":
+			return "查询 Workflow"
+		case "reads workflow result":
+			return "读取 Workflow 结果"
+		case "configures a task queue worker":
+			return "配置任务队列 Worker"
+		case "polls task queue":
+			return "轮询任务队列"
+		case "registers workflow":
+			return "注册 Workflow"
+		}
+	}
+	return strings.ReplaceAll(label, "-", " ")
 }

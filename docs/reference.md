@@ -778,3 +778,22 @@ prefix). A relationship has `from` and `to` component IDs, a `label`, and option
 when the intent is available in Hub. See this repository's architecture file
 for the sync and pin example. Use the Current code view as an inventory when
 adding components to the team design.
+
+#### System architecture
+
+The Hub homepage shows the system overview for the selected Git revision.
+For Encore and Temporal Go code, Mainline detects API declarations, SDK
+client and worker setup, workflow registrations, and selected Temporal
+operations. Open a component or relationship to see its source evidence.
+Team-authored design and static Go imports remain available in Architecture.
+
+```sh
+mainline architecture --ref HEAD
+mainline architecture show fees:temporal-worker
+mainline architecture diff --base origin/main
+mainline architecture --json
+mainline context --files fees/workflow.go
+```
+
+The system view describes supported source patterns at the selected commit.
+Uncommitted files and production topology are outside that snapshot.

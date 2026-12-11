@@ -280,8 +280,10 @@ func init() {
 	evalCmd.GroupID = groupSetup.ID
 	versionCmd.GroupID = groupSetup.ID
 
+	architectureCmd := newArchitectureCommand()
+	architectureCmd.GroupID = groupDaily.ID
 	rootCmd.AddCommand(
-		initCmd, statusCmd, preflightCmd, startCmd, appendCmd, sealCmd, syncCmd,
+		architectureCmd, initCmd, statusCmd, preflightCmd, startCmd, appendCmd, sealCmd, syncCmd,
 		publishCmd, doctorCmd, checkCmd, logCmd, showCmd,
 		threadCmd, prDescriptionCmd, prCommentCmd, prImportCmd, pinCmd, contextCmd,
 		listProposalsCmd, canonicalHashCmd, gapsCmd, digestCmd, abandonCmd,

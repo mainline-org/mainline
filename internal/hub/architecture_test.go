@@ -112,3 +112,54 @@ func TestArchitectureLinksOnlyToAvailableDecisions(t *testing.T) {
 		t.Fatal("the team design must link only to an existing decision section")
 	}
 }
+
+func TestSystemArchitectureFromEncoreAndTemporal(t *testing.T) {
+	scan := newSystemScan()
+	scan.scan("fees/api.go", []byte(`package fees
+import (
+  temporal "go.temporal.io/sdk/client"
+  temporalWorker "go.temporal.io/sdk/worker"
+)
+//encore:api public method=POST path=/charges
+func Submit() {}
+func initService() {
+  c, _ := temporal.Dial(options)
+  w := temporalWorker.New(c, queue, opts)
+  w.RegisterWorkflow(billWorkflow)
+  w.Start()
+  unrelated.RegisterWorkflow(shouldNotAppear)
+}
+type backend struct { connection temporal.Client }
+func (b backend) send() {
+  b.connection.SignalWorkflow(ctx, id, runID, name, payload)
+}
+`))
+	scan.scan("fees/workflow.go", []byte(`package fees
+import "go.temporal.io/sdk/workflow"
+func billWorkflow(ctx workflow.Context) {}
+`))
+	graph := scan.graph()
+	if len(graph.Nodes) != 5 {
+		t.Fatalf("need API, client, server, worker and workflow, got %+v", graph.Nodes)
+	}
+	for _, label := range []string{"initializes service client", "polls task queue", "registers workflow", "signals workflow"} {
+		found := false
+		for _, edge := range graph.Edges {
+			if edge.Label == label && len(edge.Evidence) == 1 && strings.HasPrefix(edge.Evidence[0], "fees/api.go:") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing evidence for %q: %+v", label, graph.Edges)
+		}
+	}
+	snapshot := architectureSnapshot{Commit: "revision", System: graph}
+	impact := snapshot.FileContext([]string{"fees/workflow.go"})
+	if impact == nil || len(impact.Components) != 1 || impact.Components[0].Name != "billWorkflow" {
+		t.Fatalf("workflow implementation should map to the workflow only: %+v", impact)
+	}
+	overview := systemDiagram(graph, "system", 0)
+	if len(overview.Nodes) != 5 || len(overview.Edges) != 4 {
+		t.Fatalf("diagram should deduplicate parallel connections: %+v", overview)
+	}
+}

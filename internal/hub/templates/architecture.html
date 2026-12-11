@@ -2,10 +2,39 @@
 <h1>{{t .Lang "nav.architecture"}}</h1>
 <p class="lead">{{t .Lang "arch.revision"}} <code>{{.Architecture.Snapshot.Commit}}</code></p>
 <nav class="architecture-nav" aria-label="{{t .Lang "nav.architecture"}}">
+  <a href="#system">{{t .Lang "arch.system"}}</a>
   <a href="#code">{{t .Lang "arch.code"}}</a>
   <a href="#team-design">{{t .Lang "arch.design"}}</a>
   {{if .Architecture.Comparison}}<a href="#design-diff">{{t .Lang "arch.diff"}}</a>{{end}}
 </nav>
+<section id="system" class="architecture-section">
+  <h2>{{t .Lang "arch.system"}}</h2>
+  {{if .SystemDiagram.Nodes}}
+  <p class="muted">{{t .Lang "arch.system_scope"}}</p>
+  {{template "system-diagram" .}}
+  <div class="architecture-grid">
+    {{range .Architecture.Snapshot.System.Nodes}}
+    <article class="architecture-component" id="{{archAnchor "system" .ID}}">
+      <h3>{{.Name}}</h3>
+      {{if .Group}}<p class="muted">{{t $.Lang "arch.source_package"}} <code>{{.Group}}</code></p>{{end}}
+      {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>
+      {{else if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    </article>
+    {{end}}
+  </div>
+  <h3>{{t .Lang "arch.system_connections"}}</h3>
+  <ul class="architecture-edges">
+    {{range .Architecture.Snapshot.System.Edges}}
+    <li><details>
+      <summary><strong>{{index $.SystemComponentNames .From}}</strong><span class="architecture-arrow">{{sysLabel $.Lang .Label}} →</span><strong>{{index $.SystemComponentNames .To}}</strong></summary>
+      {{if .Evidence}}<ul>{{range .Evidence}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    </details></li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p>{{t .Lang "arch.system_empty"}}</p>
+  {{end}}
+</section>
 <section id="code" class="architecture-section">
   <h2>{{t .Lang "arch.code"}}</h2>
   <p class="muted">{{t .Lang "arch.scan_scope"}}</p>
@@ -91,4 +120,27 @@
 {{end}}
 </ul>
 {{end}}
+{{end}}
+
+{{define "system-diagram"}}
+<div class="system-diagram-scroll">
+<svg class="system-diagram" width="{{.SystemDiagram.Width}}" height="{{.SystemDiagram.Height}}" viewBox="0 0 {{.SystemDiagram.Width}} {{.SystemDiagram.Height}}" aria-label="{{t .Lang "arch.system"}}">
+  <defs>
+    <marker id="system-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path class="system-arrowhead" d="M0 0 L8 4 L0 8 z"/>
+    </marker>
+  </defs>
+  {{range .SystemDiagram.Edges}}
+    <path class="system-connection" d="{{.Path}}" marker-end="url(#system-arrow)"><title>{{.Label}}</title></path>
+  {{end}}
+  {{range .SystemDiagram.Nodes}}
+    <a href="architecture.html#{{.Anchor}}" class="system-node {{.Kind}}" data-system-node="{{.Anchor}}" aria-label="{{.Name}}">
+      <title>{{.Name}}</title>
+      <rect x="{{.X}}" y="{{.Y}}" width="184" height="56" rx="9"/>
+      <text x="{{add .X 12}}" y="{{add .Y 24}}">{{.Label}}</text>
+      {{if .Kind}}<text class="system-node-kind" x="{{add .X 12}}" y="{{add .Y 43}}">{{sysLabel $.Lang .Kind}}</text>{{end}}
+    </a>
+  {{end}}
+</svg>
+</div>
 {{end}}

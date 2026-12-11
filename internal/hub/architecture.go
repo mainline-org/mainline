@@ -17,6 +17,9 @@ import (
 const designPath = ".mainline/architecture.json"
 
 type architectureNode struct {
+	Kind        string   `json:"kind,omitempty"`
+	Group       string   `json:"group,omitempty"`
+	Evidence    []string `json:"evidence,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
@@ -40,6 +43,7 @@ type architectureGraph struct {
 }
 
 type architectureSnapshot struct {
+	System         architectureGraph `json:"system"`
 	Commit         string            `json:"commit"`
 	Code           architectureGraph `json:"code"`
 	Design         architectureGraph `json:"design"`
@@ -54,10 +58,10 @@ type architectureImpactContext struct {
 }
 
 type architectureComparison struct {
-	Commit  string
-	Added   []string
-	Removed []string
-	Updated []string
+	Commit  string   `json:"base_commit"`
+	Added   []string `json:"added,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	Updated []string `json:"updated,omitempty"`
 }
 
 type architectureView struct {
@@ -103,7 +107,9 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 		}
 		snapshot.HasDesign = true
 	}
-	snapshot.Code, snapshot.SkippedGoFiles, err = scanArchitecture(files, batch.Read)
+	system := newSystemScan()
+	snapshot.Code, snapshot.SkippedGoFiles, err = scanArchitecture(files, batch.Read, system)
+	snapshot.System = system.graph()
 	return snapshot, err
 }
 
@@ -116,7 +122,7 @@ func componentForFile(filename string) string {
 	return parts[0]
 }
 
-func scanArchitecture(files map[string]string, read func(string) ([]byte, error)) (architectureGraph, int, error) {
+func scanArchitecture(files map[string]string, read func(string) ([]byte, error), system *systemScan) (architectureGraph, int, error) {
 	var graph architectureGraph
 	skipped := 0
 	components := make(map[string][]string)
@@ -179,6 +185,7 @@ func scanArchitecture(files map[string]string, read func(string) ([]byte, error)
 		if err != nil {
 			return graph, skipped, err
 		}
+		system.scan(filename, body)
 		parsed, err := parser.ParseFile(token.NewFileSet(), filename, body, parser.ImportsOnly)
 		if err != nil {
 			skipped++
@@ -244,7 +251,11 @@ func validateArchitecture(graph architectureGraph) error {
 }
 
 func compareArchitecture(before, after architectureSnapshot) *architectureComparison {
-	comparison := &architectureComparison{Commit: before.Commit}
+	return compareArchitectureGraphs(before.Commit, before.Design, after.Design)
+}
+
+func compareArchitectureGraphs(base string, before, after architectureGraph) *architectureComparison {
+	comparison := &architectureComparison{Commit: base}
 	type item struct {
 		label string
 		value any
@@ -260,7 +271,7 @@ func compareArchitecture(before, after architectureSnapshot) *architectureCompar
 		}
 		return items
 	}
-	oldItems, newItems := index(before.Design), index(after.Design)
+	oldItems, newItems := index(before), index(after)
 	for key, old := range oldItems {
 		if _, ok := newItems[key]; !ok {
 			comparison.Removed = append(comparison.Removed, old.label)
@@ -281,20 +292,11 @@ func compareArchitecture(before, after architectureSnapshot) *architectureCompar
 
 func architectureImpact(snapshot architectureSnapshot, files []string) (architectureGraph, architectureGraph) {
 	codeComponents := make(map[string]bool)
-	designComponents := make(map[string]bool)
+
 	for _, filename := range files {
 		codeComponents[componentForFile(filename)] = true
-		for _, node := range snapshot.Design.Nodes {
-			for _, prefix := range node.Paths {
-				prefix = strings.TrimSuffix(prefix, "/")
-				if prefix == "." || filename == prefix || strings.HasPrefix(filename, prefix+"/") {
-					designComponents[node.ID] = true
-				}
-			}
-		}
 	}
-
-	return restrictArchitecture(snapshot.Code, codeComponents), restrictArchitecture(snapshot.Design, designComponents)
+	return restrictArchitecture(snapshot.Code, codeComponents), restrictArchitecture(snapshot.Design, componentsMatchingPaths(snapshot.Design, files))
 }
 
 func restrictArchitecture(graph architectureGraph, direct map[string]bool) architectureGraph {
@@ -313,4 +315,114 @@ func restrictArchitecture(graph architectureGraph, direct map[string]bool) archi
 		}
 	}
 	return impact
+}
+
+// ReadArchitecture reads the same committed snapshot used by the Hub.
+func ReadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error) {
+	return loadArchitecture(git, ref)
+}
+
+// Overview chooses the most useful architecture available at this revision.
+func (s architectureSnapshot) Overview() (string, architectureGraph) {
+	if len(s.System.Nodes) != 0 {
+		return "system", s.System
+	}
+	if len(s.Design.Nodes) != 0 {
+		return "design", s.Design
+	}
+	return "code", s.Code
+}
+
+// CompareArchitecture exposes independent changes in observed and authored views.
+func CompareArchitecture(before, after architectureSnapshot) map[string]*architectureComparison {
+	// File and line references are evidence. Moving a declaration alone
+	// should not report a change in the framework topology.
+	systemTopology := func(graph architectureGraph) architectureGraph {
+		result := architectureGraph{
+			Nodes: append([]architectureNode(nil), graph.Nodes...),
+			Edges: append([]architectureEdge(nil), graph.Edges...),
+		}
+		for i := range result.Nodes {
+			result.Nodes[i].Files = nil
+			result.Nodes[i].Paths = nil
+			result.Nodes[i].Evidence = nil
+		}
+		for i := range result.Edges {
+			result.Edges[i].Evidence = nil
+		}
+		return result
+	}
+	return map[string]*architectureComparison{
+		"system": compareArchitectureGraphs(before.Commit, systemTopology(before.System), systemTopology(after.System)),
+		"design": compareArchitecture(before, after),
+		"code":   compareArchitectureGraphs(before.Commit, systemTopology(before.Code), systemTopology(after.Code)),
+	}
+}
+
+// Component returns the chosen component and its immediate neighbors.
+func (s architectureSnapshot) Component(id string) (architectureGraph, bool) {
+	for _, graph := range []architectureGraph{s.System, s.Design, s.Code} {
+		for _, node := range graph.Nodes {
+			if node.ID == id {
+				return restrictArchitecture(graph, map[string]bool{id: true}), true
+			}
+		}
+	}
+	return architectureGraph{}, false
+}
+
+// SystemImpact shows known framework roles touched by the supplied paths.
+func (s architectureSnapshot) SystemImpact(files []string) architectureGraph {
+	return restrictArchitecture(s.System, componentsMatchingPaths(s.System, files))
+}
+
+func componentsMatchingPaths(graph architectureGraph, files []string) map[string]bool {
+	matches := make(map[string]bool)
+	for _, filename := range files {
+		for _, node := range graph.Nodes {
+			for _, prefix := range node.Paths {
+				prefix = strings.TrimSuffix(prefix, "/")
+				if prefix == "." || filename == prefix || strings.HasPrefix(filename, prefix+"/") {
+					matches[node.ID] = true
+				}
+			}
+		}
+	}
+	return matches
+}
+
+// ArchitectureContext is the compact architecture projection for file context.
+type ArchitectureContext struct {
+	Commit     string                         `json:"commit"`
+	Components []ArchitectureComponentContext `json:"components"`
+}
+
+// ArchitectureComponentContext provides one source pointer and a drill-down ID.
+type ArchitectureComponentContext struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+func (s architectureSnapshot) FileContext(files []string) *ArchitectureContext {
+	context := &ArchitectureContext{Commit: s.Commit}
+	for _, node := range s.SystemImpact(files).Nodes {
+		if !node.Direct {
+			continue
+		}
+		entry := ArchitectureComponentContext{ID: node.ID, Name: node.Name}
+		if len(node.Evidence) > 0 {
+			entry.Evidence = node.Evidence[0]
+		} else if len(node.Paths) > 0 {
+			entry.Evidence = node.Paths[0]
+		}
+		context.Components = append(context.Components, entry)
+		if len(context.Components) == 8 {
+			break
+		}
+	}
+	if len(context.Components) == 0 {
+		return nil
+	}
+	return context
 }

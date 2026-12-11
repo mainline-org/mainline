@@ -7,6 +7,36 @@
   </div>
 </section>
 
+{{if .Architecture}}
+<section class="system-overview" aria-labelledby="system-overview-title">
+  <header class="system-heading">
+    <div>
+      <h2 id="system-overview-title">{{t .Lang "arch.system"}}</h2>
+      <p class="muted">{{t .Lang "arch.revision"}} <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></p>
+    </div>
+    <a href="architecture.html">{{t .Lang "arch.open"}}</a>
+  </header>
+  {{if .SystemDiagram.Nodes}}
+    {{if eq .SystemDiagramSource "design"}}<p class="muted">{{t .Lang "arch.authored_overview"}}</p>{{end}}
+    {{if eq .SystemDiagramSource "code"}}<p class="muted">{{t .Lang "arch.code_overview"}}</p>{{end}}
+    {{template "system-diagram" .}}
+    {{if .ArchitectureActivity}}
+    <div class="architecture-activity">
+      <h3>{{t .Lang "arch.related_changes"}}</h3>
+      <ul>
+        {{range .ArchitectureActivity}}<li>
+          <button type="button" aria-pressed="false" data-architecture-impact="{{.Targets}}">{{t $.Lang "arch.highlight"}}</button>
+          <a href="intents/{{.ID}}.html">{{.Title}}</a>
+        </li>{{end}}
+      </ul>
+    </div>
+    {{end}}
+  {{else}}
+    <p>{{t .Lang "arch.system_empty"}}</p>
+  {{end}}
+</section>
+{{end}}
+
 <div class="dashboard-grid">
 <div class="dashboard-main">
 
