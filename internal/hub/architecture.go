@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mainline-org/mainline/internal/domain"
 	"github.com/mainline-org/mainline/internal/gitops"
 )
 
@@ -45,6 +46,10 @@ type architectureGraph struct {
 }
 
 type architectureSnapshot struct {
+	symbols        []symbolRef
+	Rules          []behaviorRule `json:"rules,omitempty"`
+	tracked        map[string]string
+	States         []stateMachine     `json:"state_machines,omitempty"`
 	System         architectureGraph  `json:"system"`
 	Flows          []architectureFlow `json:"flows,omitempty"`
 	Commit         string             `json:"commit"`
@@ -96,10 +101,16 @@ func relationshipChanges(before, after architectureGraph) []architectureRelation
 }
 
 type architectureView struct {
-	Snapshot      architectureSnapshot             `json:"snapshot"`
-	Comparison    *architectureComparison          `json:"comparison,omitempty"`
-	SystemChanges []architectureRelationshipChange `json:"system_changes,omitempty"`
-	sources       map[string]architectureSource
+	Repository      string                             `json:"-"`
+	History         []ChangeEvent                      `json:"history,omitempty"`
+	BehaviorChanges []behaviorDelta                    `json:"behavior_changes,omitempty"`
+	Diff            map[string]*architectureComparison `json:"diff,omitempty"`
+	Guards          []domain.Constraint                `json:"current_guards,omitempty"`
+	byID            map[string]HubIntent
+	Snapshot        architectureSnapshot             `json:"snapshot"`
+	Comparison      *architectureComparison          `json:"comparison,omitempty"`
+	SystemChanges   []architectureRelationshipChange `json:"system_changes,omitempty"`
+	sources         map[string]architectureSource
 }
 
 func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error) {
@@ -131,14 +142,17 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 	if err := excludeIgnoredArchitectureFiles(files, batch.Read, snapshot.ignoredPaths); err != nil {
 		return snapshot, err
 	}
+	snapshot.tracked = files
+	var doc designDocument
 	if blob := files[designPath]; blob != "" {
 		data, err := batch.Read(blob)
 		if err != nil {
 			return snapshot, err
 		}
-		if err := json.Unmarshal(data, &snapshot.Design); err != nil {
+		if err := json.Unmarshal(data, &doc); err != nil {
 			return snapshot, fmt.Errorf("%s at %s: %w", designPath, snapshot.Commit, err)
 		}
+		snapshot.Design = doc.architectureGraph
 		if err := validateArchitecture(snapshot.Design); err != nil {
 			return snapshot, fmt.Errorf("%s at %s: %w", designPath, snapshot.Commit, err)
 		}
@@ -146,9 +160,17 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 	}
 	system := newSystemScan()
 	snapshot.Code, snapshot.SkippedGoFiles, err = scanArchitecture(files, batch.Read, system)
+	if err != nil {
+		return snapshot, err
+	}
 	snapshot.System = system.graph()
+	snapshot.symbols = system.symbols()
 	snapshot.Flows = system.flows()
-	return snapshot, err
+	snapshot.States = system.stateMachines(snapshot.Flows...)
+	if err := snapshot.applyDesign(doc, system, files); err != nil {
+		return snapshot, fmt.Errorf("%s at %s: %w", designPath, snapshot.Commit, err)
+	}
+	return snapshot, nil
 }
 
 func componentForFile(filename string) string {
@@ -195,7 +217,7 @@ func scanArchitecture(files map[string]string, read func(string) ([]byte, error)
 	goFiles := make([]string, 0)
 	packages := make(map[string]string)
 	for _, filename := range paths {
-		if !strings.HasSuffix(filename, ".go") || strings.HasSuffix(filename, "_test.go") || strings.Contains("/"+filename, "/vendor/") || strings.Contains("/"+filename, "/testdata/") {
+		if !strings.HasSuffix(filename, ".go") || strings.Contains("/"+filename, "/vendor/") || strings.Contains("/"+filename, "/testdata/") {
 			continue
 		}
 		dir := path.Dir(filename)
@@ -207,7 +229,9 @@ func scanArchitecture(files map[string]string, read func(string) ([]byte, error)
 				} else if root != "." {
 					relative = strings.TrimPrefix(dir, root+"/")
 				}
-				packages[path.Join(module, relative)] = componentForFile(filename)
+				if !strings.HasSuffix(filename, "_test.go") {
+					packages[path.Join(module, relative)] = componentForFile(filename)
+				}
 				goFiles = append(goFiles, filename)
 				break
 			}
@@ -222,6 +246,10 @@ func scanArchitecture(files map[string]string, read func(string) ([]byte, error)
 		body, err := read(files[filename])
 		if err != nil {
 			return graph, skipped, err
+		}
+		if strings.HasSuffix(filename, "_test.go") {
+			system.scanTests(filename, body)
+			continue
 		}
 		system.scan(filename, body)
 		parsed, err := parser.ParseFile(token.NewFileSet(), filename, body, parser.ImportsOnly)
@@ -445,8 +473,10 @@ func componentsMatchingPaths(graph architectureGraph, files []string) map[string
 	return matches
 }
 
-// ArchitectureContext is the compact architecture projection for file context.
+// ArchitectureContext is the compact architecture projection for context.
 type ArchitectureContext struct {
+	Flows      []ArchitectureComponentContext `json:"flows,omitempty"`
+	Rules      []string                       `json:"related_rule_ids,omitempty"`
 	Commit     string                         `json:"commit"`
 	Components []ArchitectureComponentContext `json:"components"`
 }
@@ -458,9 +488,25 @@ type ArchitectureComponentContext struct {
 	Evidence string `json:"evidence,omitempty"`
 }
 
+// QueryContext looks up an exact entry point, test, source location or
+// documented error code. A broad keyword search stays in intent retrieval.
+func (s architectureSnapshot) QueryContext(query string) *ArchitectureContext {
+	query = strings.TrimSpace(query)
+	if query == "" || s.ignoredPaths[query] {
+		return nil
+	}
+	return s.sourceContext(nil, []string{query})
+}
+
 func (s architectureSnapshot) FileContext(files []string) *ArchitectureContext {
+	files = s.visiblePaths(files)
+	return s.sourceContext(files, files)
+}
+
+func (s architectureSnapshot) sourceContext(files, terms []string) *ArchitectureContext {
 	context := &ArchitectureContext{Commit: s.Commit}
-	for _, node := range s.SystemImpact(files).Nodes {
+	_, design := architectureImpact(s, files)
+	for _, node := range append(s.SystemImpact(files).Nodes, design.Nodes...) {
 		if !node.Direct {
 			continue
 		}
@@ -475,7 +521,28 @@ func (s architectureSnapshot) FileContext(files []string) *ArchitectureContext {
 			break
 		}
 	}
-	if len(context.Components) == 0 {
+	for _, flow := range s.Flows {
+		for _, term := range terms {
+			if !flow.matches(term) {
+				continue
+			}
+			item := ArchitectureComponentContext{ID: flow.ID, Name: flow.Name}
+			if len(flow.Steps) > 0 && len(flow.Steps[0].Evidence) > 0 {
+				item.Evidence = flow.Steps[0].Evidence[0]
+			}
+			context.Flows = append(context.Flows, item)
+			for _, rule := range s.Rules {
+				if rule.Flow == flow.ID && len(context.Rules) < 8 {
+					context.Rules = append(context.Rules, rule.ID)
+				}
+			}
+			break
+		}
+		if len(context.Flows) == 8 {
+			break
+		}
+	}
+	if len(context.Components)+len(context.Flows) == 0 {
 		return nil
 	}
 	return context

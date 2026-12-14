@@ -1,4 +1,36 @@
 {{define "index"}}{{template "header" .}}
+{{if .Architecture}}
+<header class="explore-heading">
+  <div><p class="eyebrow">{{t .Lang "ins.map"}}</p><h1>{{with .Architecture.Repository}}{{.}}{{else}}Mainline{{end}}</h1></div>
+  <span class="revision">{{t .Lang "ins.verified_revision"}} <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></span>
+</header>
+<section class="system-overview" aria-labelledby="system-overview-title">
+  <header class="system-heading">
+    <h2 id="system-overview-title">{{if eq .SystemDiagramSource "design"}}{{t .Lang "arch.design"}}{{else if eq .SystemDiagramSource "code"}}{{t .Lang "arch.code"}}{{else}}{{t .Lang "arch.system"}}{{end}}</h2>
+    <a href="architecture.html">{{t .Lang "arch.open"}} →</a>
+  </header>
+  {{if .SystemDiagram.Nodes}}{{template "system-diagram" .}}{{else}}<p>{{t .Lang "arch.system_empty"}}</p>{{end}}
+  {{if .Architecture.SystemChanges}}<a href="architecture.html#system-changes">{{len .Architecture.SystemChanges}} · {{t .Lang "arch.system_changes"}}</a>{{end}}
+  {{if .Architecture.Snapshot.Flows}}
+    <header class="system-heading flow-home-head"><h2>{{t .Lang "arch.flows"}}</h2><a href="flows.html">{{t .Lang "ins.all"}} · {{len .Architecture.Snapshot.Flows}} →</a></header>
+    {{template "flow-list" .}}
+  {{end}}
+  <section class="recent-block">
+    <header class="system-heading"><h2>{{t .Lang "ins.recent"}}</h2><a href="evolution.html">{{t .Lang "ins.compare"}} →</a></header>
+    <ul class="recent-events">
+      {{range firstEvents .Architecture.History}}
+      {{$event := .}}
+      <li>
+        <span class="status status-{{.Status}}">{{.Status}}</span>
+        <a href="intents/{{.ID}}.html">{{.Title}}</a>
+        {{range $.ArchitectureActivity}}{{if eq .ID $event.ID}}<button type="button" aria-pressed="false" data-architecture-impact="{{.Targets}}">{{t $.Lang "arch.highlight"}}</button>{{end}}{{end}}
+        <code>{{shortCommit .Commit}}</code>
+      </li>
+      {{else}}<li class="muted">{{t .Lang "ins.none"}}</li>{{end}}
+    </ul>
+  </section>
+</section>
+{{else}}
 <section class="hero">
   <div>
     <p class="eyebrow">{{t .Lang "dashboard.eyebrow"}}</p>
@@ -7,38 +39,6 @@
   </div>
 </section>
 
-{{if .Architecture}}
-<section class="system-overview" aria-labelledby="system-overview-title">
-  <header class="system-heading">
-    <div>
-      <h2 id="system-overview-title">{{if eq .SystemDiagramSource "design"}}{{t .Lang "arch.design"}}{{else if eq .SystemDiagramSource "code"}}{{t .Lang "arch.code"}}{{else}}{{t .Lang "arch.system"}}{{end}}</h2>
-      <p class="muted">{{t .Lang "arch.revision"}} <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></p>
-    </div>
-    <a href="architecture.html">{{t .Lang "arch.open"}}</a>
-  </header>
-  {{if or .Architecture.Snapshot.Flows .Architecture.SystemChanges}}
-  <nav class="architecture-nav">
-    {{if .Architecture.Snapshot.Flows}}<a href="architecture.html#system-flows">{{t .Lang "arch.flows"}}</a>{{end}}
-    {{if .Architecture.SystemChanges}}<a href="architecture.html#system-changes">{{len .Architecture.SystemChanges}} · {{t .Lang "arch.system_changes"}}</a>{{end}}
-  </nav>
-  {{end}}
-  {{if .SystemDiagram.Nodes}}
-    {{template "system-diagram" .}}
-    {{if .ArchitectureActivity}}
-    <div class="architecture-activity">
-      <h3>{{t .Lang "arch.related_changes"}}</h3>
-      <ul>
-        {{range .ArchitectureActivity}}<li>
-          <button type="button" aria-pressed="false" data-architecture-impact="{{.Targets}}">{{t $.Lang "arch.highlight"}}</button>
-          <a href="intents/{{.ID}}.html">{{.Title}}</a>
-        </li>{{end}}
-      </ul>
-    </div>
-    {{end}}
-  {{else}}
-    <p>{{t .Lang "arch.system_empty"}}</p>
-  {{end}}
-</section>
 {{end}}
 
 <div class="dashboard-grid">

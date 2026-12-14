@@ -6,7 +6,7 @@
 <title>{{.Title}} · Mainline Hub</title>
 <link rel="stylesheet" href="{{.RootPath}}assets/style.css">
 </head>
-<body>
+<body data-language-root="{{.LangRoot}}">
 <header class="topbar">
   <div>
     <div class="brand">Mainline Hub</div>
@@ -14,8 +14,8 @@
   </div>
   <div class="topbar-right">
     <div class="search-wrapper">
-      <input type="search" id="hub-search" placeholder="{{t .Lang "search.placeholder"}}" autocomplete="off">
-      <div id="hub-search-results" class="search-results" style="display:none"></div>
+      <input type="search" id="hub-search" placeholder="{{t .Lang "search.placeholder"}}" autocomplete="off" aria-label="{{t .Lang "search.placeholder"}}" aria-controls="hub-search-results" aria-expanded="false">
+      <div id="hub-search-results" aria-live="polite" class="search-results" style="display:none"></div>
     </div>
     <span class="meta build-meta">{{t .Lang "header.main_at"}}: <code>{{shortCommit .MainHead}}</code> · {{t .Lang "header.generated"}} {{timeAgo .GeneratedAt}}</span>
     <a class="lang-toggle" href="{{.OtherLangPath}}" aria-label="{{t .Lang "toggle.aria"}}">{{.OtherLangLabel}}</a>
@@ -24,12 +24,20 @@
 <div class="layout">
   <nav class="sidebar">
     <a href="{{.LangRoot}}index.html"    class="{{if eq .NavActive "index"}}active{{end}}">{{t .Lang "nav.dashboard"}}</a>
+    {{if .Architecture}}
+    <a href="{{.LangRoot}}architecture.html" class="{{if eq .NavActive "architecture"}}active{{end}}">{{t .Lang "nav.architecture"}}</a>
+    <a href="{{.LangRoot}}flows.html" class="{{if eq .NavActive "flows"}}active{{end}}">{{t .Lang "nav.flows"}}</a>
+    <a href="{{.LangRoot}}behavior.html" class="{{if eq .NavActive "behavior"}}active{{end}}">{{t .Lang "nav.behavior"}}</a>
+    <a href="{{.LangRoot}}decisions.html" class="{{if eq .NavActive "decisions"}}active{{end}}">{{t .Lang "nav.decisions"}}</a>
+    <a href="{{.LangRoot}}evolution.html" class="{{if eq .NavActive "evolution"}}active{{end}}">{{t .Lang "nav.evolution"}}</a>
+    <div class="navgroup">{{t .Lang "ins.work"}}</div>
+    {{end}}
     <a href="{{.LangRoot}}intents.html"  class="{{if eq .NavActive "intents"}}active{{end}}">{{t .Lang "nav.intents"}}</a>
     <a href="{{.LangRoot}}open.html"     class="{{if eq .NavActive "open"}}active{{end}}">{{t .Lang "nav.open_work"}}</a>
     <a href="{{.LangRoot}}review.html"   class="{{if eq .NavActive "review"}}active{{end}}">{{t .Lang "nav.review_queue"}}</a>
     <a href="{{.LangRoot}}files.html"    class="{{if eq .NavActive "files"}}active{{end}}">{{t .Lang "nav.files"}}</a>
     <a href="{{.LangRoot}}graph.html"    class="{{if eq .NavActive "graph"}}active{{end}}">{{t .Lang "nav.relationships"}}</a>
-    {{if .Architecture}}<a href="{{.LangRoot}}architecture.html" class="{{if eq .NavActive "architecture"}}active{{end}}">{{t .Lang "nav.architecture"}}</a>{{end}}
+
     <div class="navgroup">{{t .Lang "nav.data"}}</div>
     <a href="{{.RootPath}}data/intents.json" class="muted">data/intents.json</a>
     {{if .Source.RepoPath}}
@@ -48,6 +56,6 @@
 </div>
 <script src="{{.RootPath}}data/search_index.js"></script>
 <script src="{{.RootPath}}assets/search.js"></script>
-{{if .SystemDiagram.Nodes}}<script src="{{.RootPath}}assets/architecture.js"></script>{{end}}
+{{if .Architecture}}<script src="{{.RootPath}}assets/architecture.js"></script>{{end}}
 </body>
 </html>{{end}}

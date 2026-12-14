@@ -208,7 +208,7 @@ func TestPropertyScoreBreakdownTracksRawScore(t *testing.T) {
 		}).Draw(rt, "query")
 
 		score, _, breakdown := scoreIntentRelevance(iv, files, query, "feature/test")
-		sum := breakdown.File + breakdown.Subsystem + breakdown.Title + breakdown.Summary +
+		sum := breakdown.Changes + breakdown.File + breakdown.Subsystem + breakdown.Title + breakdown.Summary +
 			breakdown.Decision + breakdown.Risk + breakdown.Followup + breakdown.AntiPattern +
 			breakdown.Recency + breakdown.SameThread + breakdown.Lineage - breakdown.StatusPenalty
 		if math.Abs(sum-score) > 0.000001 {

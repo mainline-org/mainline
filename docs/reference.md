@@ -757,7 +757,7 @@ connects a hosted service.
 `mainline hub open` and `mainline hub export` include an Architecture page. By
 default they scan tracked files at `HEAD`. Use `--architecture-ref <branch-or-commit>`
 to inspect another revision and `--architecture-base <revision>` to compare
-the two revisions' team designs:
+system relationships, code, team designs, and behavior.
 
 ```sh
 mainline hub export ./mainline-hub --architecture-ref HEAD --architecture-base origin/main
@@ -808,3 +808,78 @@ For local commits and repositories, it exports short, numbered excerpts
 from the referenced commit. Review those excerpts before sharing an export.
 The scan works on committed files after applying that revision's
 `.gitignore` rules. It does not observe production traffic.
+
+#### Follow a change through the system
+
+Open a flow from the homepage or press `/` and search for a function, file,
+route, or error code. Use the arrow keys and Enter to open a result. The
+business view shows documented outcomes or selected calls. The technical
+view keeps repeated calls and their conditions. Expand a step for evidence.
+Test links point to references in code. Check CI for test results.
+
+```sh
+mainline architecture flows
+mainline explain sync
+mainline explain internal/engine/sync.go --ref HEAD --full
+mainline architecture behavior --ref HEAD
+mainline architecture evolution sync --limit 5
+mainline architecture diff --base HEAD^ --ref HEAD --json
+```
+
+These read commands work from a Git checkout before `mainline init`. Synced
+intent records add decisions, compatibility assessments, and migration notes.
+The diff separates detected changes (`behavior_changes`) from recorded changes
+(`recorded_changes`). History follows Git reachability at the selected revision.
+Review labels such as `proposed` and `merged` reflect the current synced view.
+The Hub chooses a comparison base from the merge base with synced main, the
+matching intent's base, or the first parent. Select an explicit base for review.
+
+Within a Go module, Mainline recognizes Encore directives, selected Temporal
+operations, and Cobra handlers that call a uniquely resolved same-named
+method. A matching string can connect an API comment to a branch. A unique
+error return can connect a mapping to its cause. State inference covers
+two-value status functions with a nil check and a matching pointer assignment.
+It also shows possible outcomes of a pending read when the endpoint documents
+them and the same result type has matching `Status` initializers.
+These patterns do not reconstruct all execution paths. A missing match leaves
+the behavior unknown.
+
+#### Versioned flows and rules
+
+Add optional arrays alongside `components` and `relationships` in
+`.mainline/architecture.json`. Pick distinct IDs for team flows and reference
+inferred flows by the ID from `mainline architecture flows --json`. This example
+checks the order of two calls in Mainline itself.
+
+```json
+{
+  "rules": [{
+    "id": "refresh-after-pin",
+    "name": "Refresh the view after pinning",
+    "why": "New links affect the proposed count.",
+    "flow": "internal/cli:cli:sync",
+    "intent": "int_dee8ff6f",
+    "check": {
+      "file": "internal/engine/sync.go",
+      "function": "Service.Sync",
+      "calls": "rebuildView",
+      "min_calls": 2,
+      "after": "Pin"
+    }
+  }]
+}
+```
+
+- `rules` can require a minimum direct receiver call count, an earlier call
+  (`after`), and an exact enclosing condition (`when`, copied from the flow
+  JSON). `matched` means that the syntax matched at this commit. `drift` means
+  a required pattern is missing. An ignored file, unavailable parser result,
+  or unresolved flow leaves the check `unverified`. Checks never execute code,
+  block commits, or promote a rule to a human guard.
+- A `flows` entry has `id`, `name`, and `steps`. Each step takes `label` and optional
+  `when`, `from`, `to`, and `evidence` such as `["internal/engine/sync.go:96"]`.
+  Use `outcomes` for alternatives with the same fields. Provide both participants
+  on every step to draw a sequence diagram. Long participant lists use text.
+- A `state_machines` entry has a `name` and `transitions`. Each transition takes
+  `from`, `to`, `when`, and optional `evidence`. Team-authored and inferred entries
+  carry separate source labels.

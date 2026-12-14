@@ -19,6 +19,14 @@ const (
 // systemScan finds source-level framework roles. A discovered integration
 // is a code observation, not an assertion about a live deployment.
 type systemScan struct {
+	parsed        map[string]bool
+	factories     map[string]string
+	commands      []commandEntry
+	statuses      []statusPair
+	constants     map[string]string
+	tests         map[string][]testReferences
+	errorCodes    map[string][]codeSite
+	errorReturns  map[string][]codeSite
 	nodes         map[string]architectureNode
 	edges         map[[3]string]architectureEdge
 	constructors  map[string]string
@@ -29,7 +37,12 @@ type systemScan struct {
 
 func newSystemScan() *systemScan {
 	return &systemScan{
-		nodes: make(map[string]architectureNode), edges: make(map[[3]string]architectureEdge),
+		constants: make(map[string]string),
+		parsed:    make(map[string]bool),
+		factories: make(map[string]string),
+		tests:     make(map[string][]testReferences), errorCodes: make(map[string][]codeSite),
+		errorReturns: make(map[string][]codeSite),
+		nodes:        make(map[string]architectureNode), edges: make(map[[3]string]architectureEdge),
 		constructors: make(map[string]string), functions: make(map[string]string),
 		flowFacts: make(map[string][]flowFunction), encoreWorkers: make(map[string]string),
 	}
@@ -70,11 +83,12 @@ func (s *systemScan) scan(filename string, body []byte) {
 		return
 	}
 
+	s.parsed[filename] = true
 	dir := path.Dir(filename)
 	group := dir
 	apiID, clientID, workerID := dir+":encore-api", dir+":temporal-client", dir+":temporal-worker"
 	evidence := func(pos token.Pos) string {
-		return filename + ":" + strconv.Itoa(fset.Position(pos).Line)
+		return filename + ":" + strconv.Itoa(fset.PositionFor(pos, false).Line)
 	}
 	aliases := make(map[string]string)
 	for _, spec := range file.Imports {
@@ -89,6 +103,7 @@ func (s *systemScan) scan(filename string, body []byte) {
 		aliases[alias] = imp
 	}
 
+	s.scanEntries(dir, file, aliases, fset, evidence)
 	clientFields := temporalClientFields(file, aliases)
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -100,6 +115,8 @@ func (s *systemScan) scan(filename string, body []byte) {
 		}
 		receiver, receiverType := methodReceiver(fn)
 		facts := newFlowFunction(fn, evidence)
+		facts.receiverType = receiverType
+		s.observeBehavior(dir, fn, &facts, receiver, fset, evidence)
 		if hasDirective(fn.Doc, "//encore:api") {
 			s.node(apiID, file.Name.Name+" HTTP API", "encore-api", group, filename)
 			api := s.nodes[apiID]
@@ -141,6 +158,8 @@ func (s *systemScan) scan(filename string, body []byte) {
 					}
 				}
 
+			case *ast.CompositeLit:
+				facts.observeCommand(n, evidence)
 			case *ast.CallExpr:
 				facts.observeCall(n, aliases, evidence)
 				sel, ok := n.Fun.(*ast.SelectorExpr)
@@ -163,6 +182,10 @@ func (s *systemScan) scan(filename string, body []byte) {
 							s.node(clientID, file.Name.Name+" Temporal Client", "temporal-client", group, filename)
 							s.node(temporalServer, "Temporal service", "external-service", "", "")
 							s.edge(clientID, temporalServer, label, evidence(n.Pos()))
+							switch sel.Sel.Name {
+							case "ExecuteWorkflow", "QueryWorkflow", "QueryWorkflowWithOptions", "GetWorkflow":
+								facts.operations = append(facts.operations, messageStep("Client", "Temporal", label, evidence(n.Pos())))
+							}
 							if sel.Sel.Name == "SignalWorkflow" && len(n.Args) >= 4 {
 								facts.addSignal(signalName(n.Args[3]), evidence(n.Pos()), "")
 							}

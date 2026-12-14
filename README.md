@@ -187,11 +187,16 @@ mainline status --actionable
 mainline log
 mainline show <intent_id>
 mainline gaps
+mainline architecture flows
+mainline explain sync
+mainline architecture diff --base origin/main
 mainline hub open
 ```
 
-Hub lets you browse intent history, pending work, file-level context, coverage
-gaps, risks, and collaboration signals.
+Open Hub to explore a system map, follow an entry point to its branches and
+tests, or compare behavior across commits. Search for a function, file, or
+error code to find related decisions. The [architecture reference](./docs/reference.md#architecture-in-hub)
+explains what Mainline infers and how teams can check a design against code.
 
 <img width="1600" alt="Mainline Hub showing a sealed engineering intent" src="https://github.com/user-attachments/assets/2c740a17-019f-4f16-bd8a-e812d8a78f32" />
 

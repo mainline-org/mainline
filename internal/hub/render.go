@@ -43,6 +43,9 @@ var tplIntents string
 //go:embed templates/risks.html
 var tplRisks string
 
+//go:embed templates/insights.html
+var tplInsights string
+
 //go:embed templates/architecture.html
 var tplArchitecture string
 
@@ -103,6 +106,7 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 
 	render := func(rel, name string, ctx pageCtx) error {
 		ctx.Architecture = m.Architecture
+		ctx.KnownIntents = intentByID
 		if m.Architecture != nil {
 			snapshot := m.Architecture.Snapshot
 			switch name {
@@ -110,7 +114,11 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 				source, graph := snapshot.Overview()
 				ctx.SystemDiagramSource = source
 				ctx.SystemDiagram = systemDiagram(graph, source, 12, m.Architecture.SystemChanges...)
-				ctx.ArchitectureActivity = recentArchitectureActivity(snapshot, ctx.SystemDiagram, m.Intents)
+				var visible []HubIntent
+				for _, change := range m.Architecture.History[:min(3, len(m.Architecture.History))] {
+					visible = append(visible, intentByID[change.ID])
+				}
+				ctx.ArchitectureActivity = recentArchitectureActivity(snapshot, ctx.SystemDiagram, visible)
 			case "architecture":
 				ctx.SystemDiagramSource = "system"
 				ctx.SystemDiagram = systemDiagram(snapshot.System, "system", 0, m.Architecture.SystemChanges...)
@@ -169,8 +177,21 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 			GeneratedAt: m.GeneratedAt, MainHead: m.MainHead, Architecture: m.Architecture,
 			KnownIntents: intentByID, IntentPrefix: "intents/",
 		}
-		if err := render("architecture.html", "architecture", ctx); err != nil {
-			return err
+		for _, page := range []string{"architecture", "flows", "behavior", "decisions", "evolution"} {
+			ctx.NavActive = page
+			ctx.Title = translate(lang, "nav."+page)
+			if err := render(page+".html", page, ctx); err != nil {
+				return err
+			}
+		}
+		ctx.NavActive = "flows"
+		for i := range m.Architecture.Snapshot.Flows {
+			flow := &m.Architecture.Snapshot.Flows[i]
+			ctx.Flow = flow
+			ctx.Title = flow.Name
+			if err := render(flowURL(flow.ID), "flow", ctx); err != nil {
+				return err
+			}
 		}
 	}
 	if err := render("graph.html", "graph", graphCtx(m, intentByID)); err != nil {
@@ -258,6 +279,16 @@ func otherLang(lang string) string {
 
 func buildTemplates() (*template.Template, error) {
 	funcs := template.FuncMap{
+		"ins":      func(lang, key string) string { return translate(lang, "ins."+key) },
+		"shortDay": func(stamp string) string { day, _, _ := strings.Cut(stamp, "T"); return day },
+		"shortText": func(text string) string {
+			r := []rune(text)
+			if len(r) > 290 {
+				return string(r[:290]) + "…"
+			}
+			return text
+		},
+		"shellQuote": func(arg string) string { return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'" },
 		"archDecision": func(intents map[string]HubIntent, id string) *HubIntent {
 			in, ok := intents[id]
 			if !ok || len(in.Decisions) == 0 {
@@ -268,7 +299,18 @@ func buildTemplates() (*template.Template, error) {
 		"archImpact": func(graph architectureGraph, page pageCtx) architectureImpactContext {
 			return architectureImpactContext{Graph: graph, Lang: page.Lang, Intents: page.KnownIntents, Page: page}
 		},
-		"archAnchor": architectureAnchor,
+		"archAnchor":    architectureAnchor,
+		"flowURL":       flowURL,
+		"flowByID":      func(view *architectureView, id string) *architectureFlow { return view.flow(id) },
+		"flowLinks":     func(page pageCtx, id string) pageCtx { page.ComponentID = id; return page },
+		"stepKind":      stepKind,
+		"laneCenter":    laneCenter,
+		"compactSteps":  compactSteps,
+		"firstFlows":    func(flows []architectureFlow) []architectureFlow { return flows[:min(8, len(flows))] },
+		"firstEvents":   func(rows []ChangeEvent) []ChangeEvent { return rows[:min(3, len(rows))] },
+		"firstTests":    func(rows []flowTest) []flowTest { return rows[:min(4, len(rows))] },
+		"firstDecision": func(rows []HubDecision) []HubDecision { return rows[:min(3, len(rows))] },
+		"firstLines":    func(rows []string) []string { return rows[:min(2, len(rows))] },
 		"sourceRef": func(page pageCtx, commit, ref string) map[string]string {
 			return map[string]string{"URL": architectureSourceLink(page, commit, ref), "Ref": ref}
 		},
@@ -313,7 +355,7 @@ func buildTemplates() (*template.Template, error) {
 		"tHealth":        translateHealthLabel,
 	}
 	tpl := template.New("hub").Funcs(funcs)
-	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest, tplArchitecture} {
+	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest, tplArchitecture, tplInsights} {
 		var err error
 		tpl, err = tpl.Parse(src)
 		if err != nil {
@@ -352,6 +394,8 @@ func componentNames(graph architectureGraph) map[string]string {
 }
 
 type pageCtx struct {
+	Flow                 *architectureFlow
+	ComponentID          string
 	SystemDiagram        architectureDiagram
 	SystemDiagramSource  string
 	ArchitectureActivity []architectureActivity

@@ -45,76 +45,89 @@
     xhr.send();
   }
 
+  var zh = document.documentElement.lang === 'zh';
+  var labels = zh
+    ? { flow: '流程', symbol: '函数', state: '状态', component: '组件', rule: '规则', intent: '决策记录', source: '所选版本', file: '文件历史', constraint: '约束', external: '外部贡献' }
+    : { flow: 'Flow', symbol: 'Symbol', state: 'State', component: 'Component', rule: 'Rule', intent: 'Intent', source: 'Source', file: 'File history', constraint: 'Guard', external: 'Contribution' };
   function search(q, entries) {
-    var terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) return [];
+    var query = q.toLowerCase().trim();
+    var terms = query.split(/\s+/).filter(Boolean);
     var scored = [];
+    if (!terms.length) return scored;
     for (var i = 0; i < entries.length; i++) {
       var e = entries[i];
-      var haystack = (e.title + ' ' + e.text).toLowerCase();
-      var hits = 0;
-      for (var j = 0; j < terms.length; j++) {
-        if (haystack.indexOf(terms[j]) >= 0) hits++;
-      }
-      if (hits === terms.length) {
-        scored.push({ entry: e, score: hits });
-      }
+      var title = e.title.toLowerCase();
+      var text = e.text.toLowerCase();
+      var haystack = title + ' ' + text;
+      if (!terms.every(function(word) { return haystack.indexOf(word) !== -1; })) continue;
+      var score = title === query ? 100 : title.startsWith(query) ? 70 : title.includes(query) ? 50 : text === query ? 45 : 0;
+      if (e.type === 'flow') score += 15;
+      if (e.type === 'intent') score += 8;
+      if (e.type === 'rule') score += 12;
+      scored.push({entry: e, score: score});
     }
-    scored.sort(function(a, b) { return b.score - a.score; });
-    return scored.slice(0, 20);
+    scored.sort(function(a,b){return b.score-a.score;});
+    return scored.slice(0,20);
   }
 
+  function close() {
+    results.style.display = 'none';
+    input.setAttribute('aria-expanded', 'false');
+  }
   function render(matches) {
+    results.replaceChildren();
     if (!matches.length) {
-      results.innerHTML = '<div class="search-empty">No results found.</div>';
-      results.style.display = 'block';
+      var empty = document.createElement('div');
+      empty.className = 'search-empty';
+      empty.textContent = zh ? '没有匹配结果' : 'No results found';
+      results.append(empty);
+    }
+    matches.forEach(function(match) {
+      var e = match.entry;
+      var a = document.createElement('a');
+      a.className = 'search-hit';
+      a.href = (document.body.dataset.languageRoot || '') + e.url;
+      var kind = document.createElement('span');
+      kind.textContent = labels[e.type] || e.type;
+      var title = document.createElement('span');
+      title.textContent = e.title;
+      a.append(kind, title);
+      a.addEventListener('click', close);
+      results.append(a);
+    });
+    results.style.display = 'block';
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function update() {
+    var q = input.value.trim();
+    if (!q) { close(); return; }
+    loadIndex(function(idx) { if (q === input.value.trim()) render(search(q, idx)); });
+  }
+  input.addEventListener('input', update);
+  input.addEventListener('focus', update);
+  document.addEventListener('keydown', function(e) {
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('textarea, input, select, [contenteditable]')) {
+      e.preventDefault();
+      input.focus();
       return;
     }
-    var groups = {};
-    var order = ['intent', 'external', 'file', 'constraint'];
-    for (var i = 0; i < matches.length; i++) {
-      var t = matches[i].entry.type;
-      if (!groups[t]) groups[t] = [];
-      groups[t].push(matches[i].entry);
+    if (!results.contains(e.target) && e.target !== input) return;
+    if (e.key === 'Escape') { input.focus(); close(); return; }
+    if (input.getAttribute('aria-expanded') !== 'true') return;
+    var links = Array.from(results.querySelectorAll('a'));
+    if (e.target === input && e.key === 'Enter' && links[0]) { e.preventDefault(); links[0].click(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      var pos = links.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+      (links[pos] || input).focus();
     }
-    var html = '';
-    for (var k = 0; k < order.length; k++) {
-      var key = order[k];
-      if (!groups[key]) continue;
-      var label = key === 'intent' ? 'Intents' : key === 'external' ? 'External contributions' : key === 'file' ? 'Files' : 'Constraints';
-      html += '<div class="search-group"><strong>' + label + '</strong>';
-      for (var j = 0; j < groups[key].length; j++) {
-        var e = groups[key][j];
-        // Resolve relative URL from current page to root, then to entry
-        var url = rootPath + e.url;
-        html += '<a class="search-hit" href="' + url + '">' + escHtml(e.title) + '</a>';
-      }
-      html += '</div>';
-    }
-    results.innerHTML = html;
-    results.style.display = 'block';
-  }
-
-  function escHtml(s) {
-    var d = document.createElement('span');
-    d.textContent = s;
-    return d.innerHTML;
-  }
-
-  var timer = null;
-  input.addEventListener('input', function() {
-    clearTimeout(timer);
-    var q = input.value.trim();
-    if (!q) { results.style.display = 'none'; return; }
-    timer = setTimeout(function() {
-      loadIndex(function(idx) { render(search(q, idx)); });
-    }, 150);
   });
-
+  document.addEventListener('focusin', function(e) {
+    if (!results.contains(e.target) && e.target !== input) close();
+  });
   document.addEventListener('click', function(e) {
-    if (!results.contains(e.target) && e.target !== input) {
-      results.style.display = 'none';
-    }
+    if (!results.contains(e.target) && e.target !== input) close();
   });
 
   // Copy-to-clipboard for CLI command blocks.

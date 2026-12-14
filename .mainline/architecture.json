@@ -58,5 +58,22 @@
       "label": "reads the synced view",
       "evidence": ["internal/hub/export.go"]
     }
+  ],
+  "rules": [
+    {
+      "id": "refresh-after-pin",
+      "name": "Refresh the synced view after a successful automatic pin.",
+      "why": "New commit links change proposed intents to merged. Rebuilding before computing the proposed count and conflicts keeps both consistent.",
+      "flow": "internal/cli:cli:sync",
+      "intent": "int_dee8ff6f",
+      "check": {
+        "file": "internal/engine/sync.go",
+        "function": "Service.Sync",
+        "calls": "rebuildView",
+        "min_calls": 2,
+        "after": "Pin",
+        "when": "(cfg.Sync.AutoPinAfterSync) && (pinResult, err := s.Pin(); err == nil && pinResult != nil && pinResult.Pinned > 0)"
+      }
+    }
   ]
 }

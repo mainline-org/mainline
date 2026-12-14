@@ -913,3 +913,36 @@ func TestContextRetrieval_NoInheritedWhenNoOverlap(t *testing.T) {
 		t.Errorf("expected zero inherited constraints for non-overlapping path, got %v", res.InheritedConstraints)
 	}
 }
+
+func TestContextQuerySearchesChangeEvidenceWithoutInventingMerge(t *testing.T) {
+	dir, cleanup := testRepo(t)
+	defer cleanup()
+	svc := NewServiceFromRoot(dir)
+	if _, err := svc.Init("agent"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	view := &domain.MainlineView{SchemaVersion: 1, Intents: []domain.IntentView{
+		{IntentID: "int_old", Status: domain.StatusMerged, SealedAt: now.Add(-60 * 24 * time.Hour).Format(time.RFC3339),
+			Summary:     &domain.IntentSummary{Title: "Previous design"},
+			Fingerprint: &domain.SemanticFingerprint{BehavioralChanges: []string{"Reject UNEXPECTED_CLOSURE_BODY"}, APIChanges: []domain.APIChange{{Signature: "CloseBill"}}, MigrationNotes: []string{"Switch to ReconciledEndpoint"}}},
+		{IntentID: "int_proposal", Status: domain.StatusProposed, SealedAt: now.Format(time.RFC3339),
+			Summary: &domain.IntentSummary{Title: "UNEXPECTED_CLOSURE_BODY CloseBill ReconciledEndpoint"}},
+	}}
+	if err := svc.Store.WriteMainlineView(view); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"UNEXPECTED_CLOSURE_BODY", "CloseBill", "ReconciledEndpoint"} {
+		result, err := svc.RetrieveContext(ContextRetrievalRequest{Mode: "query", Query: query})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if indexOfRelevant(result, "int_old") == -1 {
+			t.Errorf("%s: lost non-indexed evidence %+v", query, result.RelevantIntents)
+		}
+		proposal := mustFindRelevant(t, result, "int_proposal")
+		if proposal.LifecycleStatus != domain.StatusProposed || strings.Contains(strings.Join(proposal.Relevance.Reasons, " "), "merged") {
+			t.Errorf("proposal presented as merged: %+v", proposal)
+		}
+	}
+}

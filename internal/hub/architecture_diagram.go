@@ -21,15 +21,22 @@ type diagramGroup struct {
 }
 
 type diagramNode struct {
-	Anchor string
-	Name   string
-	Label  string
-	Kind   string
-	X      int
-	Y      int
+	Outgoing []diagramLink
+	Anchor   string
+	Name     string
+	Label    string
+	Kind     string
+	X        int
+	Y        int
+}
+
+type diagramLink struct {
+	Name, Caption, Anchor, Targets string
+	Changed                        bool
 }
 
 type diagramEdge struct {
+	Endpoints      string
 	Path           string
 	Label          string
 	Caption        string
@@ -180,20 +187,32 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 		}
 		y1, y2 := from.Y+diagramNodeHeight/2, to.Y+diagramNodeHeight/2
 		mid := (x1 + x2) / 2
+		obstructed := false
 		if from.Y == to.Y && (from.X-to.X > diagramColumnStride || to.X-from.X > diagramColumnStride) {
+			for _, other := range positions {
+				if other.Y == from.Y && other.X > min(from.X, to.X) && other.X < max(from.X, to.X) {
+					obstructed = true
+					break
+				}
+			}
+		}
+		if obstructed {
 			x1, x2 = from.X+diagramNodeWidth/2, to.X+diagramNodeWidth/2
 			top := from.Y - 11
 			diagram.Edges = append(diagram.Edges, diagramEdge{
-				Path:  fmt.Sprintf("M%d %d V%d H%d V%d", x1, from.Y, top, x2, to.Y-7),
-				Label: from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
+				Endpoints: from.Anchor + " " + to.Anchor,
+				Path:      fmt.Sprintf("M%d %d V%d H%d V%d", x1, from.Y, top, x2, to.Y-7),
+				Label:     from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
 				Caption: diagramEdgeCaption(edge.Label), LabelX: (x1 + x2) / 2, LabelY: top - 7,
 			})
 			continue
 		}
-		if to.Kind == "external-service" && from.X < to.X {
+		if from.X != to.X && y1 != y2 {
 			if y1 < y2 {
+				y1 += 10
 				y2 -= 12
 			} else if y1 > y2 {
+				y1 -= 10
 				y2 += 12
 			}
 		}
@@ -205,16 +224,38 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 			}
 			mid = x1
 		}
+		labelX, labelY := (x1+x2)/2, (y1+y2)/2-9
+		if from.X == to.X {
+			labelX += 54
+			labelY += 12
+		} else if y1 != y2 {
+			labelY = (y1 + y2) / 2
+		}
 		diagram.Edges = append(diagram.Edges, diagramEdge{
-			Path:    fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, mid, y1, mid, y2, x2, y2),
-			Label:   from.Name + " → " + to.Name,
-			Targets: anchor,
-			Anchor:  anchor,
-			Changed: added[edge.key()],
-			Caption: diagramEdgeCaption(edge.Label),
-			LabelX:  (x1 + x2) / 2,
-			LabelY:  (y1+y2)/2 - 9,
+			Endpoints: from.Anchor + " " + to.Anchor,
+			Path:      fmt.Sprintf("M%d %d C%d %d %d %d %d %d", x1, y1, mid, y1, mid, y2, x2, y2),
+			Label:     from.Name + " → " + to.Name,
+			Targets:   anchor,
+			Anchor:    anchor,
+			Changed:   added[edge.key()],
+			Caption:   diagramEdgeCaption(edge.Label),
+			LabelX:    labelX,
+			LabelY:    labelY,
 		})
+	}
+	// Use the same grouped edges, targets and order in the narrow layout.
+	nodes := make(map[string]*diagramNode)
+	for i := range diagram.Nodes {
+		nodes[diagram.Nodes[i].Anchor] = &diagram.Nodes[i]
+	}
+	for _, e := range diagram.Edges {
+		left, right, _ := strings.Cut(e.Endpoints, " ")
+		from, to := nodes[left], nodes[right]
+		target := e.Anchor
+		if source == "code" {
+			target = to.Anchor
+		}
+		from.Outgoing = append(from.Outgoing, diagramLink{to.Name, e.Caption, target, e.Targets, e.Changed})
 	}
 	return diagram
 }
@@ -320,14 +361,23 @@ func recentArchitectureActivity(snapshot architectureSnapshot, diagram architect
 			continue
 		}
 		var targets []string
-		for _, node := range snapshot.SystemImpact(intent.FilesTouched).Nodes {
-			anchor := architectureAnchor("system", node.ID)
+		source, graph := snapshot.Overview()
+		code, design := architectureImpact(snapshot, intent.FilesTouched)
+		impact := snapshot.SystemImpact(intent.FilesTouched)
+		switch source {
+		case "design":
+			impact = design
+		case "code":
+			impact = code
+		}
+		for _, node := range impact.Nodes {
+			anchor := architectureAnchor(source, node.ID)
 			if node.Direct && visible[anchor] {
 				targets = append(targets, anchor)
 			}
 		}
-		for _, edge := range snapshot.System.Edges {
-			anchor := architectureAnchor("relationship", edge.key())
+		for _, edge := range graph.Edges {
+			anchor := architectureAnchor(diagramEdgeNamespace(source), edge.key())
 			if !visible[anchor] {
 				continue
 			}

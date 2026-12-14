@@ -73,6 +73,9 @@ func populateArchitectureSources(git *gitops.Git, view *architectureView, snapsh
 		for _, ref := range architectureReferences(snapshot) {
 			id := snapshot.Commit + ":" + ref
 			file, line := architectureReference(ref)
+			if !validDesignPath(file) || snapshot.tracked[file] == "" {
+				continue
+			}
 			source := architectureSource{Commit: snapshot.Commit, Reference: ref}
 			if onOrigin {
 				link := *remote
@@ -117,8 +120,28 @@ func architectureReferences(snapshot architectureSnapshot) []string {
 		}
 	}
 	for _, flow := range snapshot.Flows {
-		for _, step := range flow.Steps {
-			for _, ref := range step.Evidence {
+		for _, steps := range [][]architectureFlowStep{flow.Steps, flow.Outcomes} {
+			for _, step := range steps {
+				for _, ref := range step.Evidence {
+					refs[ref] = true
+				}
+			}
+		}
+		for _, test := range flow.Tests {
+			refs[test.Evidence] = true
+		}
+	}
+	for _, r := range snapshot.Rules {
+		for _, test := range r.Tests {
+			refs[test.Evidence] = true
+		}
+		for _, ref := range r.Evidence {
+			refs[ref] = true
+		}
+	}
+	for _, state := range snapshot.States {
+		for _, tr := range state.Transitions {
+			for _, ref := range tr.Evidence {
 				refs[ref] = true
 			}
 		}

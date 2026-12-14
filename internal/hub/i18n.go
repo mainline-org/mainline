@@ -37,10 +37,72 @@ var LanguageLabel = map[string]string{
 // dot-namespaced so a future extraction tool could lift them. New
 // keys go here, not inline in templates.
 var translations = map[string]map[string]string{
+	"nav.flows":             {LangEN: "Flows", LangZH: "流程"},
+	"nav.behavior":          {LangEN: "Behavior", LangZH: "行为与规则"},
+	"nav.evolution":         {LangEN: "Evolution", LangZH: "变更与演进"},
+	"nav.decisions":         {LangEN: "Decisions", LangZH: "设计决策"},
+	"ins.work":              {LangEN: "Engineering", LangZH: "工程活动"},
+	"ins.map":               {LangEN: "System map", LangZH: "系统地图"},
+	"ins.recent":            {LangEN: "Recent changes", LangZH: "最近变更"},
+	"ins.compare":           {LangEN: "Compare versions", LangZH: "比较版本"},
+	"ins.open":              {LangEN: "Explore flow", LangZH: "查看流程"},
+	"ins.all":               {LangEN: "All flows", LangZH: "全部流程"},
+	"ins.filter":            {LangEN: "Filter this page", LangZH: "筛选本页"},
+	"ins.overview":          {LangEN: "Business view", LangZH: "业务视角"},
+	"ins.technical":         {LangEN: "Technical sequence", LangZH: "技术时序"},
+	"ins.next":              {LangEN: "Related reads", LangZH: "后续查询"},
+	"ins.source":            {LangEN: "Source evidence", LangZH: "源码证据"},
+	"ins.decision":          {LangEN: "Why this works this way", LangZH: "为什么这样设计"},
+	"ins.history":           {LangEN: "Change history", LangZH: "变更历史"},
+	"ins.tests":             {LangEN: "Related tests", LangZH: "相关测试"},
+	"ins.tests_note":        {LangEN: "References in tests do not establish that a test ran or passed.", LangZH: "仅列出相关测试，运行结果请查 CI。"},
+	"ins.no_tests":          {LangEN: "No matching test reference found.", LangZH: "未找到匹配的测试引用。"},
+	"ins.no_flows":          {LangEN: "No supported entry points at this revision. Add a team flow in .mainline/architecture.json or inspect the source structure.", LangZH: "此版本未识别到支持的入口。可在 .mainline/architecture.json 补充团队流程，或查看代码结构。"},
+	"ins.unknown":           {LangEN: "No linked decision in this snapshot.", LangZH: "此快照未关联到决策。"},
+	"ins.none":              {LangEN: "No matching records at this revision.", LangZH: "此版本未找到匹配记录。"},
+	"ins.states":            {LangEN: "State transitions", LangZH: "状态转换"},
+	"ins.rules":             {LangEN: "Rules and evidence", LangZH: "规则与证据"},
+	"ins.guards":            {LangEN: "Current human-confirmed guards", LangZH: "当前人工确认的约束"},
+	"ins.rules_note":        {LangEN: "A source check only matches a code pattern. Human-confirmed guards are shown separately.", LangZH: "源码检查只核对代码模式。人工确认的约束单独列出。"},
+	"ins.timeline_note":     {LangEN: "Changes reachable from this Git revision, newest first. Labels reflect the current synced review status.", LangZH: "按 Git 历史从新到旧展示此版本可追溯的变更。状态来自当前同步记录。"},
+	"ins.range":             {LangEN: "Changes in this range", LangZH: "本次变更"},
+	"ins.changes":           {LangEN: "Behavior and interface changes", LangZH: "行为与接口变化"},
+	"ins.stable":            {LangEN: "No structural changes detected.", LangZH: "未发现组件或依赖关系变化。"},
+	"ins.no_behavior":       {LangEN: "No detected flow, rule or state changes. Check the recorded changes below.", LangZH: "未识别到流程、规则或状态差异。请同时查看下方的变更记录。"},
+	"ins.no_records":        {LangEN: "No linked change records in this range. Other behavior may have changed.", LangZH: "此范围没有关联的变更记录，仍可能存在未记录的行为变化。"},
+	"ins.recorded":          {LangEN: "Recorded behavior", LangZH: "记录的行为"},
+	"ins.migration":         {LangEN: "Migration notes", LangZH: "迁移说明"},
+	"ins.design":            {LangEN: "Design notes", LangZH: "架构说明"},
+	"ins.matched":           {LangEN: "Code pattern found", LangZH: "已匹配代码模式"},
+	"ins.drift":             {LangEN: "Design check failed", LangZH: "设计检查未通过"},
+	"ins.unverified":        {LangEN: "Unverified", LangZH: "未核实"},
+	"ins.literal":           {LangEN: "Matching code literal", LangZH: "找到同名常量或字符串"},
+	"ins.team":              {LangEN: "Team design", LangZH: "团队设计"},
+	"ins.inferred":          {LangEN: "Inferred from source", LangZH: "源码推断"},
+	"ins.documentation":     {LangEN: "API documentation", LangZH: "接口注释"},
+	"ins.before":            {LangEN: "Before", LangZH: "变更前"},
+	"ins.after":             {LangEN: "After", LangZH: "变更后"},
+	"ins.past":              {LangEN: "Open full record", LangZH: "查看完整记录"},
+	"ins.removed":           {LangEN: "Removed", LangZH: "已移除"},
+	"ins.updated":           {LangEN: "Changed", LangZH: "已修改"},
+	"ins.added":             {LangEN: "Added", LangZH: "已新增"},
+	"ins.topology":          {LangEN: "Components and relationships", LangZH: "组件与依赖"},
+	"ins.nobase":            {LangEN: "No comparison base available. Use --architecture-base to select one.", LangZH: "未找到比较基线。可通过 --architecture-base 指定。"},
+	"ins.record_scope":      {LangEN: "A historical decision may have been replaced. Verify it against this revision.", LangZH: "历史决策可能已被替代，请对照当前版本确认。"},
+	"ins.documented":        {LangEN: "Documented outcomes", LangZH: "接口说明中的结果"},
+	"ins.sequence_note":     {LangEN: "Possible steps in source order. A request can stop early or take a different branch.", LangZH: "按源码顺序列出可能的步骤。请求可提前返回或走其他分支。"},
+	"ins.show_all_tests":    {LangEN: "Show all test references", LangZH: "查看全部测试引用"},
+	"ins.verified_revision": {LangEN: "Selected revision", LangZH: "所选版本"},
+	"ins.linked":            {LangEN: "Related flows", LangZH: "关联流程"},
+	"ins.full":              {LangEN: "Read decision", LangZH: "查看决策"},
+	"ins.rejected":          {LangEN: "Other options", LangZH: "其他方案"},
+	"ins.rule":              {LangEN: "Rule", LangZH: "规则"},
+	"ins.state":             {LangEN: "State", LangZH: "状态"},
+	"ins.evidence_note":     {LangEN: "Select a step for its evidence and related decisions.", LangZH: "选择步骤可查看对应证据与相关决策。"},
 	// Top-bar / sidebar
 	"header.tagline": {
-		LangEN: "Human reading surface for intent memory",
-		LangZH: "Intent memory 的人类阅读入口",
+		LangEN: "System behavior and engineering decisions",
+		LangZH: "系统行为与工程决策",
 	},
 	"header.main_at": {
 		LangEN: "main",
@@ -87,7 +149,7 @@ var translations = map[string]map[string]string{
 	// System architecture
 	"arch.preview_more":       {LangEN: "more components in the full view.", LangZH: "个其他组件可在完整视图查看。"},
 	"arch.flows":              {LangEN: "Business flows", LangZH: "业务流程"},
-	"arch.flow_scope":         {LangEN: "Possible paths inferred from handlers and named Temporal Signals at this revision.", LangZH: "根据此版本的 API 处理函数和 Temporal Signal 推断的可能路径。"},
+	"arch.flow_scope":         {LangEN: "Source-derived paths are estimates. Team flows are versioned in the repository.", LangZH: "源码推断展示可能路径。团队维护的流程随仓库版本保存。"},
 	"arch.system_changes":     {LangEN: "Relationship changes", LangZH: "关系变更"},
 	"arch.process":            {LangEN: "service process", LangZH: "服务进程"},
 	"arch.system":             {LangEN: "System architecture", LangZH: "系统架构"},
@@ -337,7 +399,7 @@ var translations = map[string]map[string]string{
 	"briefing.recent_proposed":      {LangEN: "Recent proposed work", LangZH: "最近待审 work"},
 
 	// Search (§7)
-	"search.placeholder":      {LangEN: "Search intents, files, decisions, risks, constraints...", LangZH: "搜索 intents、文件、决策、风险、约束..."},
+	"search.placeholder":      {LangEN: "Search flows, symbols, error codes or decisions", LangZH: "搜索流程、函数、错误码或决策"},
 	"search.no_results":       {LangEN: "No results found.", LangZH: "未找到结果。"},
 	"search.group_intent":     {LangEN: "Intents", LangZH: "Intents"},
 	"search.group_file":       {LangEN: "Files", LangZH: "文件"},
@@ -363,7 +425,12 @@ func translate(lang, key string) string {
 
 func systemArchitectureLabel(lang, label string) string {
 	if lang == LangZH {
+		if workflow, ok := strings.CutPrefix(label, "Receive Signal in "); ok {
+			return workflow + " 接收 Signal"
+		}
 		switch label {
+		case "closure accepted":
+			return "关账请求获准"
 		case "initializes":
 			return "初始化"
 		case "connects":

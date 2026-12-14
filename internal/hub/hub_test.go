@@ -1035,6 +1035,12 @@ func TestHubDecisionHotspots_UsesIntentHistoryCounts(t *testing.T) {
 	}
 }
 
+func TestHubDigestRetainsWholeCharacters(t *testing.T) {
+	if got, want := trimReason(strings.Repeat("账", 112)), strings.Repeat("账", 109)+"…"; got != want {
+		t.Fatalf("invalid decision excerpt: %q", got)
+	}
+}
+
 func TestHubDigest_GeneratesSevenDaySummary(t *testing.T) {
 	v := makeView(
 		intentSealed("int_recent_merged", "merged", 1, []string{"a.go"},

@@ -26,6 +26,22 @@
   {{if .Why}}<div><span class="summary-label">Why</span><p>{{.Why}}</p></div>{{end}}
 </section>
 
+{{if or .BehavioralChanges .APIChanges .DataModelChanges .MigrationNotes .ArchitecturalClaims}}
+<section class="recorded-change">
+  <h2>{{t $.Lang "ins.recorded"}}</h2>
+  {{template "change-content" .}}
+  {{if .MigrationNotes}}<h3>{{t $.Lang "ins.migration"}}</h3>{{range .MigrationNotes}}<p>{{.}}</p>{{end}}{{end}}
+  {{if .ArchitecturalClaims}}<details><summary>{{t $.Lang "ins.design"}}</summary>{{range .ArchitecturalClaims}}<p>{{.}}</p>{{end}}</details>{{end}}
+  {{if $.Architecture}}{{with $.Architecture.Event .ID}}
+    <div class="flow-chips">
+      {{range .FlowIDs}}{{with flowByID $.Architecture .}}<a href="../{{flowURL .ID}}">{{.Name}} →</a>{{end}}{{end}}
+      <a href="../evolution.html#{{archAnchor "event" .ID}}">{{t $.Lang "ins.history"}}</a>
+      {{if .InRange}}<a href="../evolution.html#changes">{{t $.Lang "ins.compare"}}</a>{{end}}
+    </div>
+  {{end}}{{end}}
+</section>
+{{end}}
+
 {{if or $.CodeImpact.Nodes $.DesignImpact.Nodes $.SystemImpact.Nodes}}
 <section class="architecture-impact">
   <h2>{{t $.Lang "arch.impact"}}</h2>

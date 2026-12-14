@@ -3,30 +3,50 @@ package hub
 import (
 	"go/ast"
 	"go/token"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
 )
 
 type architectureFlow struct {
-	ID    string                 `json:"id"`
-	Name  string                 `json:"name"`
-	Route string                 `json:"route"`
-	Steps []architectureFlowStep `json:"steps"`
+	pendingType string
+	ID          string                 `json:"id"`
+	Name        string                 `json:"name"`
+	Route       string                 `json:"route"`
+	Steps       []architectureFlowStep `json:"steps"`
+	Origin      string                 `json:"origin"`
+	Summary     string                 `json:"summary,omitempty"`
+	Outcomes    []architectureFlowStep `json:"outcomes,omitempty"`
+	Tests       []flowTest             `json:"tests,omitempty"`
+	Components  []string               `json:"components,omitempty"`
+	FollowUps   []string               `json:"follow_up_flows,omitempty"`
+	Intent      string                 `json:"intent,omitempty"`
 }
 
 type architectureFlowStep struct {
 	Label    string   `json:"label"`
+	From     string   `json:"from,omitempty"`
+	To       string   `json:"to,omitempty"`
+	When     string   `json:"when,omitempty"`
 	Evidence []string `json:"evidence"`
 }
 
+func messageStep(from, to, label, source string) architectureFlowStep {
+	return architectureFlowStep{From: from, To: to, Label: label, Evidence: []string{source}}
+}
+
 type flowFunction struct {
-	name, source, route    string
-	calls                  []string
-	sends                  map[string][]flowSend
-	receives               map[string][]string
-	closedAt, closeCommand string
-	closeFields            map[string]bool
+	name, source, route               string
+	summary, receiverType             string
+	outcomes, operations, methodCalls []architectureFlowStep
+	writes                            []fieldWrite
+	statuses                          []statusLiteral
+	calls                             []string
+	sends                             map[string][]flowSend
+	receives                          map[string][]string
+	closedAt, closeCommand            string
+	closeFields                       map[string]bool
 }
 
 type flowSend struct {
@@ -36,9 +56,10 @@ type flowSend struct {
 func newFlowFunction(fn *ast.FuncDecl, evidence func(token.Pos) string) flowFunction {
 	fact := flowFunction{name: fn.Name.Name, source: evidence(fn.Pos())}
 	if hasDirective(fn.Doc, "//encore:api") {
+		fact.summary, fact.outcomes = endpointContract(fn.Doc, evidence)
 		for _, line := range fn.Doc.List {
-			if strings.HasPrefix(line.Text, "//encore:api ") {
-				fact.route = strings.TrimPrefix(line.Text, "//encore:api ")
+			if strings.HasPrefix(line.Text, "//encore:api ") || strings.HasPrefix(line.Text, "//encore:api\t") {
+				fact.route = strings.TrimSpace(strings.TrimPrefix(line.Text, "//encore:api"))
 				break
 			}
 		}
@@ -46,26 +67,28 @@ func newFlowFunction(fn *ast.FuncDecl, evidence func(token.Pos) string) flowFunc
 	return fact
 }
 
-func (f *flowFunction) observeCall(call *ast.CallExpr, aliases map[string]string, evidence func(token.Pos) string) {
-	ast.Inspect(call, func(node ast.Node) bool {
-		value, ok := node.(*ast.CompositeLit)
-		if ok {
-			fields := make(map[string]bool)
-			for _, entry := range value.Elts {
-				pair, ok := entry.(*ast.KeyValueExpr)
-				if !ok {
-					continue
-				}
-				if field, ok := pair.Key.(*ast.Ident); ok {
-					fields[field.Name] = true
-				}
-				if isIdent(pair.Key, "Close") && isIdent(pair.Value, "true") {
-					f.closeCommand, f.closeFields = evidence(pair.Pos()), fields
-				}
+func (f *flowFunction) observeCommand(value *ast.CompositeLit, evidence func(token.Pos) string) {
+	fields := make(map[string]bool)
+	for _, entry := range value.Elts {
+		pair, ok := entry.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if field, ok := pair.Key.(*ast.Ident); ok {
+			fields[field.Name] = true
+		}
+		if typ, ok := value.Type.(*ast.Ident); ok && isIdent(pair.Key, "Status") {
+			if id, ok := pair.Value.(*ast.Ident); ok {
+				f.statuses = append(f.statuses, statusLiteral{typ.Name, id.Name, evidence(pair.Pos())})
 			}
 		}
-		return true
-	})
+		if isIdent(pair.Key, "Close") && isIdent(pair.Value, "true") {
+			f.closeCommand, f.closeFields = evidence(pair.Pos()), fields
+		}
+	}
+}
+
+func (f *flowFunction) observeCall(call *ast.CallExpr, aliases map[string]string, evidence func(token.Pos) string) {
 	var method string
 	switch fn := call.Fun.(type) {
 	case *ast.SelectorExpr:
@@ -233,7 +256,14 @@ func (s *systemScan) flows() []architectureFlow {
 			sends := make(map[string][]flowSend)
 			closeCommand := ""
 			var closeFields map[string]bool
-			for _, fn := range reachableFlowFunctions(endpoint, byName) {
+			reachable := reachableFlowFunctions(endpoint, byName)
+			var pendingTypes []string
+			for _, fn := range reachable {
+				for _, lit := range fn.statuses {
+					if s.constants[dir+":"+lit.name] == "PENDING" {
+						pendingTypes = addEvidence(pendingTypes, dir+"/"+lit.typ)
+					}
+				}
 				if fn.closeCommand != "" {
 					closeCommand = fn.closeCommand
 					closeFields = fn.closeFields
@@ -242,6 +272,7 @@ func (s *systemScan) flows() []architectureFlow {
 					sends[name] = append(sends[name], sources...)
 				}
 			}
+			start := len(flows)
 			for _, workflow := range facts {
 				if _, registered := s.nodes[dir+":workflow:"+workflow.name]; !registered {
 					continue
@@ -256,16 +287,22 @@ func (s *systemScan) flows() []architectureFlow {
 					if len(sources) == 0 {
 						continue
 					}
-					steps := []architectureFlowStep{{"Accept HTTP request", []string{endpoint.source}}}
+					steps := []architectureFlowStep{messageStep("HTTP", "API", "Accept HTTP request", endpoint.source)}
 					if closeCommand != "" {
-						steps = append(steps, architectureFlowStep{"Create close command", []string{closeCommand}})
+						steps = append(steps, messageStep("API", "Client", "Create close command", closeCommand))
 					}
-					steps = append(steps, architectureFlowStep{"Send Temporal Signal", sources},
-						architectureFlowStep{"Receive Signal in " + workflow.name, receive})
+					steps = append(steps, architectureFlowStep{From: "Client", To: "Temporal", Label: "Send Temporal Signal", Evidence: sources},
+						architectureFlowStep{From: "Temporal", To: workflow.name, Label: "Receive Signal in " + workflow.name, Evidence: receive})
 					if closeCommand != "" {
 						for _, fn := range reachableFlowFunctions(workflow, byName) {
-							if fn.closedAt != "" {
-								steps = append(steps, architectureFlowStep{"Freeze bill by recording closure", []string{fn.closedAt}})
+							closedAt := fn.closedAt
+							for _, write := range fn.writes {
+								if write.field == "ClosedAt" {
+									closedAt = write.ref
+								}
+							}
+							if closedAt != "" {
+								steps = append(steps, architectureFlowStep{From: workflow.name, To: workflow.name, Label: "Freeze bill by recording closure", When: "closure accepted", Evidence: []string{closedAt}})
 								break
 							}
 						}
@@ -273,12 +310,53 @@ func (s *systemScan) flows() []architectureFlow {
 					flows = append(flows, architectureFlow{
 						ID:   dir + ":" + endpoint.name + ":" + workflow.name + ":" + name,
 						Name: endpoint.name, Route: endpoint.route, Steps: steps,
+						Components: []string{dir + ":encore-api", dir + ":temporal-client", temporalServer, dir + ":workflow:" + workflow.name},
 					})
 				}
 			}
+			if len(flows) == start {
+				flow := architectureFlow{ID: dir + ":" + endpoint.name, Name: endpoint.name, Route: endpoint.route,
+					Components: []string{dir + ":encore-api"}, Steps: []architectureFlowStep{messageStep("HTTP", "API", "Accept HTTP request", endpoint.source)}}
+				for _, fn := range reachable {
+					flow.Steps = append(flow.Steps, fn.operations...)
+				}
+				if len(flow.Steps) > 1 {
+					flow.Components = append(flow.Components, dir+":temporal-client", temporalServer)
+				}
+				flows = append(flows, flow)
+			}
+			for i := start; i < len(flows); i++ {
+				flow := &flows[i]
+				flow.Origin, flow.Summary = "inferred", endpoint.summary
+				if len(pendingTypes) == 1 {
+					flow.pendingType = pendingTypes[0]
+				}
+				flow.Outcomes = s.linkOutcomes(dir, endpoint.outcomes)
+				flow.Tests = s.relatedTests(dir, *flow, endpoint.name)
+			}
 		}
 	}
+	flows = append(flows, s.commandFlows()...)
 	sort.Slice(flows, func(i, j int) bool { return flows[i].ID < flows[j].ID })
+	for i, flow := range flows {
+		method, route, _ := strings.Cut(flow.signature(), " ")
+		if (method != "POST" && method != "PUT") || route == "" {
+			continue
+		}
+		for _, other := range flows {
+			get, poll, _ := strings.Cut(other.signature(), " ")
+			if get != "GET" {
+				continue
+			}
+			// A related read may expose the created resource or its parent.
+			// Route shape is a navigation hint, never proof of a redirect.
+			child := strings.HasPrefix(path.Base(poll), ":") && path.Dir(poll) == route
+			resource := poll == route || (path.Dir(route) == poll && strings.HasPrefix(path.Base(poll), ":"))
+			if (method == "POST" && child) || (method == "PUT" && resource) {
+				flows[i].FollowUps = append(flows[i].FollowUps, other.ID)
+			}
+		}
+	}
 	return flows
 }
 
