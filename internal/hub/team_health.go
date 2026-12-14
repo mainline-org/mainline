@@ -588,9 +588,9 @@ func hasMaterialDecision(in HubIntent) bool {
 
 func trimReason(s string) string {
 	const max = 110
-	s = strings.TrimSpace(s)
-	if len(s) <= max {
-		return s
+	runes := []rune(strings.TrimSpace(s))
+	if len(runes) <= max {
+		return string(runes)
 	}
-	return s[:max-1] + "…"
+	return string(runes[:max-1]) + "…"
 }

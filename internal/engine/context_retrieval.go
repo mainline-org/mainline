@@ -123,17 +123,19 @@ type ContextDroppedTerm struct {
 // command suggestions the agent can copy-paste to drill into the full
 // record. Guidance is the single-line advisory derived from Status.
 type ContextRelevant struct {
-	IntentID      string               `json:"intent_id"`
-	Title         string               `json:"title"`
-	Status        string               `json:"status"`
-	Relevance     ContextRelevance     `json:"relevance"`
-	Summary       string               `json:"summary"`
-	Decisions     []string             `json:"decisions,omitempty"`
-	Risks         []string             `json:"risks,omitempty"`
-	OpenFollowups []string             `json:"open_followups,omitempty"`
-	AntiPatterns  []domain.AntiPattern `json:"anti_patterns,omitempty"`
-	Guidance      string               `json:"guidance,omitempty"`
-	Followups     map[string]string    `json:"followups,omitempty"`
+	LifecycleStatus   domain.IntentStatus  `json:"lifecycle_status"`
+	BehavioralChanges []string             `json:"behavioral_changes,omitempty"`
+	IntentID          string               `json:"intent_id"`
+	Title             string               `json:"title"`
+	Status            string               `json:"status"`
+	Relevance         ContextRelevance     `json:"relevance"`
+	Summary           string               `json:"summary"`
+	Decisions         []string             `json:"decisions,omitempty"`
+	Risks             []string             `json:"risks,omitempty"`
+	OpenFollowups     []string             `json:"open_followups,omitempty"`
+	AntiPatterns      []domain.AntiPattern `json:"anti_patterns,omitempty"`
+	Guidance          string               `json:"guidance,omitempty"`
+	Followups         map[string]string    `json:"followups,omitempty"`
 
 	// Status-conditional surface:
 	AbandonedReason string `json:"abandoned_reason,omitempty"`
@@ -167,6 +169,7 @@ type ContextRelevance struct {
 // Final score is the additive fields plus lineage/same_thread boosts,
 // minus status_penalty, rounded to two decimals for output.
 type ContextRelevanceBreakdown struct {
+	Changes       float64 `json:"changes,omitempty"`
 	File          float64 `json:"file"`
 	Subsystem     float64 `json:"subsystem"`
 	Title         float64 `json:"title"`
@@ -427,6 +430,14 @@ func candidateSetForRetrieval(store interface {
 			}
 		}
 		out = appendExplicitSignalQueryCandidates(out, seen, view, keywords, signals)
+		// Older SQLite caches index summaries and decisions but not all
+		// fingerprint fields. Use the already loaded view for those matches.
+		for _, iv := range view.Intents {
+			if !seen[iv.IntentID] && len(changeKeywords(iv.Fingerprint, keywords)) > 0 {
+				seen[iv.IntentID] = true
+				out = append(out, iv)
+			}
+		}
 		if len(out) == 0 {
 			return view.Intents
 		}
@@ -862,6 +873,11 @@ func scoreIntentRelevanceWithSignals(iv domain.IntentView, files []string, keywo
 				}
 			}
 		}
+		if matched := changeKeywords(iv.Fingerprint, keywords); len(matched) > 0 {
+			breakdown.Changes = signalKeywordContribution(len(matched))
+			score += breakdown.Changes
+			reasons = append(reasons, "recorded change mentions "+strings.Join(matched, ", "))
+		}
 		if hits, matched := countSignalKeywordHits(keywords, signals.openRisks(iv.IntentID)); hits > 0 {
 			contrib := signalKeywordContribution(hits)
 			score += contrib
@@ -882,11 +898,11 @@ func scoreIntentRelevanceWithSignals(iv domain.IntentView, files []string, keywo
 		if t, err := time.Parse(time.RFC3339, iv.SealedAt); err == nil {
 			age := time.Since(t)
 			switch {
-			case age < 7*24*time.Hour:
+			case age >= 0 && age < 7*24*time.Hour:
 				score += 0.10
 				breakdown.Recency += 0.10
-				reasons = append(reasons, "merged this week")
-			case age < 30*24*time.Hour:
+				reasons = append(reasons, "sealed within the last 7 days")
+			case age >= 0 && age < 30*24*time.Hour:
 				score += 0.05
 				breakdown.Recency += 0.05
 			}
@@ -918,8 +934,25 @@ func scoreIntentRelevanceWithSignals(iv domain.IntentView, files []string, keywo
 	return score, reasons, breakdown
 }
 
+func changeKeywords(fp *domain.SemanticFingerprint, keywords []string) []string {
+	if fp == nil {
+		return nil
+	}
+	var fields []string
+	fields = append(fields, fp.BehavioralChanges...)
+	fields = append(fields, fp.ArchitecturalClaims...)
+	fields = append(fields, fp.MigrationNotes...)
+	for _, api := range fp.APIChanges {
+		fields = append(fields, api.Signature)
+	}
+	for _, model := range fp.DataModelChanges {
+		fields = append(fields, model.Name, model.MigrationNotes)
+	}
+	return matchedKeywords(keywords, strings.Join(fields, " "))
+}
+
 func hasQueryContentSignal(b ContextRelevanceBreakdown) bool {
-	return b.Title > 0 ||
+	return b.Changes > 0 || b.Title > 0 ||
 		b.Summary > 0 ||
 		b.Decision > 0 ||
 		b.Risk > 0 ||
@@ -934,9 +967,10 @@ func packRelevant(
 	retrStatus string,
 ) ContextRelevant {
 	r := ContextRelevant{
-		IntentID: iv.IntentID,
-		Title:    "",
-		Status:   retrStatus,
+		LifecycleStatus: iv.Status,
+		IntentID:        iv.IntentID,
+		Title:           "",
+		Status:          retrStatus,
 		Relevance: ContextRelevance{
 			Score:     round2(score),
 			Breakdown: breakdown,
@@ -946,6 +980,11 @@ func packRelevant(
 			"show":  "mainline show " + iv.IntentID + " --json",
 			"trace": "mainline trace " + iv.IntentID + " --json",
 		},
+	}
+	if fp := iv.Fingerprint; fp != nil {
+		for _, change := range fp.BehavioralChanges[:min(3, len(fp.BehavioralChanges))] {
+			r.BehavioralChanges = append(r.BehavioralChanges, truncateForReason(change, 180))
+		}
 	}
 	if iv.Summary != nil {
 		r.Title = iv.Summary.Title
@@ -1172,6 +1211,7 @@ func optionalRelevanceBreakdown(include bool, in ContextRelevanceBreakdown) *Con
 
 func roundRelevanceBreakdown(in ContextRelevanceBreakdown) ContextRelevanceBreakdown {
 	return ContextRelevanceBreakdown{
+		Changes:       round2(in.Changes),
 		File:          round2(in.File),
 		Subsystem:     round2(in.Subsystem),
 		Title:         round2(in.Title),

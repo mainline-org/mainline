@@ -218,7 +218,11 @@ mode flags above.`,
 				return
 			}
 			var architecture *hub.ArchitectureContext
-			if req.Mode == "files" && len(result.Query.Files) != 0 {
+			if req.Mode == "query" && !strings.ContainsAny(strings.TrimSpace(req.Query), " \t\n") {
+				if snapshot, err := hub.ReadArchitecture(svc.Git, "HEAD"); err == nil {
+					architecture = snapshot.QueryContext(req.Query)
+				}
+			} else if len(result.Query.Files) != 0 {
 				if snapshot, err := hub.ReadArchitecture(svc.Git, "HEAD"); err == nil {
 					architecture = snapshot.FileContext(result.Query.Files)
 				}
@@ -232,10 +236,17 @@ mode flags above.`,
 			}
 			printContextRetrievalText(result)
 			if architecture != nil {
-				fmt.Printf("\nSystem components at %s:\n", architecture.Commit[:12])
+				fmt.Printf("\nSource context at %s:\n", architecture.Commit[:12])
 				for _, component := range architecture.Components {
 					fmt.Printf("  %s (%s) · %s\n", displayArchitectureText(component.Name), displayArchitectureText(component.ID), displayArchitectureText(component.Evidence))
 				}
+				for _, flow := range architecture.Flows {
+					fmt.Printf("  Flow: %s · %s · mainline explain %s\n", displayArchitectureText(flow.Name), displayArchitectureText(flow.Evidence), displayArchitectureText(flow.ID))
+				}
+				if len(architecture.Rules) > 0 {
+					fmt.Println("  Related rules (verify source): " + displayArchitectureText(strings.Join(architecture.Rules, ", ")))
+				}
+
 			}
 			return
 		}
@@ -434,7 +445,7 @@ func printContextRetrievalText(r *engine.ContextRetrievalResult) {
 	} else {
 		fmt.Printf("Relevant intents (%d):\n", len(r.RelevantIntents))
 		for _, ri := range r.RelevantIntents {
-			fmt.Printf("\n  %s  [%s]  score=%.2f\n", ri.IntentID, ri.Status, ri.Relevance.Score)
+			fmt.Printf("\n  %s  [%s]  %s  score=%.2f\n", ri.IntentID, ri.Status, ri.LifecycleStatus, ri.Relevance.Score)
 			if ri.Title != "" {
 				fmt.Printf("    %s\n", ri.Title)
 			}
@@ -446,6 +457,9 @@ func printContextRetrievalText(r *engine.ContextRetrievalResult) {
 			}
 			if ri.Summary != "" {
 				fmt.Printf("    %s\n", ri.Summary)
+			}
+			for _, change := range ri.BehavioralChanges {
+				fmt.Printf("    recorded behavior: %s\n", displayArchitectureText(change))
 			}
 			if len(ri.AntiPatterns) > 0 {
 				fmt.Println("    historical seal constraints:")

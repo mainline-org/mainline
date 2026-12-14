@@ -351,12 +351,15 @@ type HubWeeklyDigest struct {
 // values rather than embedding the domain types so a renamed domain
 // field does not silently mutate the Hub contract.
 type HubIntent struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Goal      string `json:"goal"`
-	Thread    string `json:"thread"`
-	GitBranch string `json:"git_branch,omitempty"`
+	APIChanges       []domain.APIChange       `json:"api_changes,omitempty"`
+	DataModelChanges []domain.DataModelChange `json:"data_model_changes,omitempty"`
+	MigrationNotes   []string                 `json:"migration_notes,omitempty"`
+	ID               string                   `json:"id"`
+	Title            string                   `json:"title"`
+	Status           string                   `json:"status"`
+	Goal             string                   `json:"goal"`
+	Thread           string                   `json:"thread"`
+	GitBranch        string                   `json:"git_branch,omitempty"`
 
 	ActorID   string `json:"actor_id"`
 	ActorName string `json:"actor_name,omitempty"`
@@ -559,6 +562,9 @@ func hubIntentFromView(v *domain.IntentView) HubIntent {
 		}
 	}
 	if f := v.Fingerprint; f != nil {
+		out.APIChanges = append([]domain.APIChange(nil), f.APIChanges...)
+		out.DataModelChanges = append([]domain.DataModelChange(nil), f.DataModelChanges...)
+		out.MigrationNotes = append([]string(nil), f.MigrationNotes...)
 		out.Subsystems = append([]string(nil), f.Subsystems...)
 		out.FilesTouched = append([]string(nil), f.FilesTouched...)
 		out.ArchitecturalClaims = append([]string(nil), f.ArchitecturalClaims...)

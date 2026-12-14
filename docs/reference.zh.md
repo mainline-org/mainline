@@ -672,7 +672,7 @@ Mainline 使用分层授权。目标是让本地 developer 和 agent surfaces �
 
 `mainline hub open` 和 `mainline hub export` 默认从 `HEAD` 读取 Git 跟踪的文件。
 用 `--architecture-ref <分支或提交>` 查看指定版本，用
-`--architecture-base <版本>` 比较两个版本的团队设计。
+`--architecture-base <版本>` 比较两个版本的系统关系、代码、团队设计和行为。
 
 ```sh
 mainline hub export ./mainline-hub --architecture-ref HEAD --architecture-base origin/main
@@ -709,3 +709,65 @@ Temporal Signal、接收方连接起来，每一步可打开对应提交的源�
 新增关系会在图上高亮。版本已在 GitHub 或 GitLab 的 origin 上时，证据链接到
 远端文件和行号。本地提交和仓库使用带行号的源码片段，分享导出时请留意其中内容。
 扫描读取已提交的 Git 文件，并应用该版本的 `.gitignore`。运行时流量需另行核验。
+
+#### 从行为追到决策
+
+从首页打开流程，或按 `/` 搜索函数、文件、路径和错误码，用方向键和回车打开结果。
+业务视角展示接口说明里的结果或关键调用。技术时序保留调用顺序、重复调用和分支条件。
+点开步骤可查看源码，相关测试只表示代码中有引用，执行结果请查 CI。
+
+```sh
+mainline architecture flows
+mainline explain sync
+mainline explain internal/engine/sync.go --ref HEAD --full
+mainline architecture behavior --ref HEAD
+mainline architecture evolution sync --limit 5
+mainline architecture diff --base HEAD^ --ref HEAD --json
+```
+
+这些只读命令可在未初始化 Mainline 的 Git 仓库使用。同步后的 intent 提供决策、
+兼容性判断和迁移说明。对比结果分别列出源码识别的变化 `behavior_changes` 与
+记录中的变化 `recorded_changes`。时间线只展示所选提交可追溯的记录，
+`proposed` 和 `merged` 等状态来自当前同步视图。Hub 依次尝试与同步主线的共同祖先、
+关联 intent 的基线和第一父提交。评审时可明确指定基线。
+
+在 Go 模块中，Mainline 识别 Encore 接口、部分 Temporal 操作，以及处理函数调用
+唯一同名方法的 Cobra 命令。接口注释中的错误码可关联同名字符串。映射到唯一错误返回点时，
+可继续查看触发条件。状态推断覆盖以指针是否为空区分两种状态、且有相应写入的代码。
+对于返回 `PENDING` 的查询，接口文档和同一结果类型的 `Status` 初始化值共同支持时，
+也会展示可能的后续状态。静态识别无法还原所有执行路径，没有匹配时仍需核对代码。
+
+#### 维护流程与规则
+
+在 `.mainline/architecture.json` 的 `components` 和 `relationships` 旁添加可选数组。
+团队流程使用独立 ID。要引用推断的流程，可从 `mainline architecture flows --json`
+复制 ID。下面的示例检查 Mainline 自身的调用顺序。
+
+```json
+{
+  "rules": [{
+    "id": "refresh-after-pin",
+    "name": "关联提交后刷新视图",
+    "why": "新关联会改变待审数量。",
+    "flow": "internal/cli:cli:sync",
+    "intent": "int_dee8ff6f",
+    "check": {
+      "file": "internal/engine/sync.go",
+      "function": "Service.Sync",
+      "calls": "rebuildView",
+      "min_calls": 2,
+      "after": "Pin"
+    }
+  }]
+}
+```
+
+- `rules` 可指定同一接收者上的最少调用次数、前置调用 `after` 和完整分支条件
+  `when`（从流程 JSON 复制）。`matched` 表示代码模式匹配，`drift` 表示要求的模式缺失。
+  忽略文件、无法解析或无法关联流程时显示 `unverified`。检查不执行代码、不阻止提交，
+  人工确认的约束单独列出。
+- `flows` 每项含 `id`、`name`、`steps`。步骤需要 `label`，可附 `when`、`from`、
+  `to` 和 `evidence`，例如 `["internal/engine/sync.go:96"]`。分支结果 `outcomes`
+  使用相同字段。每步都有发送方和接收方时可画时序图，参与方较多时使用文字。
+- `state_machines` 每项含 `name`、`transitions`。每条转换需要 `from`、`to`、`when`，
+  也可添加 `evidence`。页面分别标明团队设计和源码推断。

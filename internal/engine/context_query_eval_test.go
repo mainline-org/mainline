@@ -643,7 +643,7 @@ func assertBreakdownExplainsScore(t *testing.T, rel ContextRelevance) {
 		t.Fatalf("expected relevance breakdown")
 	}
 	b := rel.Breakdown
-	sum := b.File + b.Subsystem + b.Title + b.Summary + b.Decision +
+	sum := b.Changes + b.File + b.Subsystem + b.Title + b.Summary + b.Decision +
 		b.Risk + b.Followup + b.AntiPattern + b.Recency + b.SameThread + b.Lineage -
 		b.StatusPenalty
 	if math.Abs(round2(sum)-rel.Score) > 0.001 {

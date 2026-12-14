@@ -1,12 +1,13 @@
 {{define "architecture"}}{{template "header" .}}
-<h1>{{t .Lang "nav.architecture"}}</h1>
-<p class="lead">{{t .Lang "arch.revision"}} <code>{{.Architecture.Snapshot.Commit}}</code></p>
+{{template "insight-header" .}}
+
 <nav class="architecture-nav" aria-label="{{t .Lang "nav.architecture"}}">
   {{if .SystemDiagram.Nodes}}<a href="#system">{{t .Lang "arch.system"}}</a>{{end}}
   {{if .Architecture.Snapshot.Flows}}<a href="#system-flows">{{t .Lang "arch.flows"}}</a>{{end}}
   {{if .Architecture.SystemChanges}}<a href="#system-changes">{{t .Lang "arch.system_changes"}}</a>{{end}}
   <a href="#team-design">{{t .Lang "arch.design"}}</a>
   <a href="#code">{{t .Lang "arch.code"}}</a>
+  <a href="evolution.html">{{t .Lang "ins.compare"}}</a>
   {{if .Architecture.Comparison}}<a href="#design-diff">{{t .Lang "arch.diff"}}</a>{{end}}
 </nav>
 {{if or .SystemDiagram.Nodes (not .Architecture.Snapshot.Design.Nodes)}}
@@ -19,6 +20,7 @@
     {{range .Architecture.Snapshot.System.Nodes}}
     <article class="architecture-component" id="{{archAnchor "system" .ID}}">
       <h3>{{.Name}}</h3>
+      {{template "component-flows" (flowLinks $ .ID)}}
       {{if .Group}}<p class="muted">{{t $.Lang "arch.source_package"}} <code>{{.Group}}</code></p>{{end}}
       {{if .Evidence}}<ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>
       {{else if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
@@ -60,10 +62,11 @@
   <p class="muted">{{t .Lang "arch.flow_scope"}}</p>
   {{range .Architecture.Snapshot.Flows}}
   <details class="architecture-component" id="{{archAnchor "flow" .ID}}">
-    <summary><strong>{{.Name}}</strong> <code>{{.Route}}</code></summary>
+    <summary><strong>{{.Name}}</strong> <code>{{.Signature}}</code></summary>
+    <p><a href="{{flowURL .ID}}">{{t $.Lang "ins.open"}} →</a></p>
     <ol class="architecture-flow">
       {{range .Steps}}
-      <li>{{sysLabel $.Lang .Label}}
+      <li>{{sysLabel $.Lang .Label}} {{if .When}}<code>{{.When}}</code>{{end}}
         <ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>
       </li>
       {{end}}
@@ -78,11 +81,16 @@
   <p class="muted">{{t .Lang "arch.scan_scope"}}</p>
   {{if .Architecture.Snapshot.SkippedGoFiles}}<p>{{t .Lang "arch.skipped"}} {{.Architecture.Snapshot.SkippedGoFiles}}</p>{{end}}
   {{$page := .}}
+  {{$symbols := .Architecture.SymbolsByFile}}
   <div class="architecture-grid">
   {{range .Architecture.Snapshot.Code.Nodes}}
     <details class="architecture-component" id="{{archAnchor "code" .ID}}">
       <summary><strong>{{.Name}}</strong> <span class="muted">· {{len .Files}} {{t $page.Lang "arch.files"}}</span></summary>
-      <ul>{{range .Files}}<li><code>{{.}}</code></li>{{end}}</ul>
+      <ul class="source-files">{{range .Files}}<li id="{{archAnchor "file" .}}">
+        {{if index $symbols .}}<details><summary><code>{{.}}</code></summary>
+          {{range index $symbols .}}<p id="{{.Anchor}}" class="source-symbol"><code>{{.Name}}</code><small>{{.Evidence}}</small></p>{{end}}
+        </details>{{else}}<code>{{.}}</code>{{end}}
+      </li>{{end}}</ul>
     </details>
   {{end}}
   </div>
@@ -124,6 +132,7 @@
   {{range .Architecture.Snapshot.Design.Nodes}}
     <article class="architecture-component" id="{{archAnchor "design" .ID}}">
       <h3>{{.Name}}</h3>
+      {{template "component-flows" (flowLinks $ .ID)}}
       {{if .Description}}<p>{{.Description}}</p>{{end}}
       {{if .Paths}}<ul>{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
       {{with archDecision $page.KnownIntents .Intent}}<p><a href="{{$page.IntentPrefix}}{{.ID}}.html#decisions">{{.Title}}</a></p>{{end}}
@@ -167,7 +176,7 @@
 {{end}}
 
 {{define "system-diagram"}}
-<div class="system-diagram-scroll">
+<div class="system-diagram-scroll" role="region" aria-label="{{t .Lang "ins.map"}}">
 <svg class="system-diagram" width="{{.SystemDiagram.Width}}" height="{{.SystemDiagram.Height}}" viewBox="0 0 {{.SystemDiagram.Width}} {{.SystemDiagram.Height}}" aria-label="{{t .Lang "nav.architecture"}}">
   <defs>
     <marker id="architecture-arrow-{{.SystemDiagramSource}}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
@@ -180,7 +189,7 @@
   {{end}}
   {{range .SystemDiagram.Edges}}
     {{if ne $.SystemDiagramSource "code"}}<a href="architecture.html#{{.Anchor}}" aria-label="{{.Label}}">{{end}}
-    <path class="system-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" d="{{.Path}}" marker-end="url(#architecture-arrow-{{$.SystemDiagramSource}})"><title>{{.Label}}</title></path>
+    <path class="system-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" data-endpoints="{{.Endpoints}}" d="{{.Path}}" marker-end="url(#architecture-arrow-{{$.SystemDiagramSource}})"><title>{{.Label}}</title></path>
     {{if .Caption}}<text class="architecture-edge-label" x="{{.LabelX}}" y="{{.LabelY}}" text-anchor="middle">{{sysLabel $.Lang .Caption}}{{if .Changed}} +{{end}}</text>{{end}}
     {{if ne $.SystemDiagramSource "code"}}</a>{{end}}
   {{end}}
@@ -195,6 +204,17 @@
     </a>
   {{end}}
 </svg>
+<ul class="system-mobile">
+  {{range .SystemDiagram.Nodes}}
+  <li>
+    <a class="mobile-node" href="architecture.html#{{.Anchor}}" data-system-node="{{.Anchor}}">{{.Name}}</a>
+    {{range .Outgoing}}
+    <a class="mobile-connection{{if .Changed}} system-edge-added{{end}}" data-system-edge="{{.Targets}}" href="architecture.html#{{.Anchor}}">
+      <span>{{if .Changed}}+ {{end}}{{if .Caption}}{{sysLabel $.Lang .Caption}} {{end}}→</span> {{.Name}}
+    </a>
+    {{end}}
+  </li>{{end}}
+</ul>
 </div>
 {{if .SystemDiagram.Hidden}}<p class="muted">{{.SystemDiagram.Hidden}} {{t .Lang "arch.preview_more"}} <a href="architecture.html#code">{{t .Lang "arch.open"}}</a></p>{{end}}
 {{end}}

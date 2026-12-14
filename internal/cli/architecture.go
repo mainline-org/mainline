@@ -3,30 +3,21 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
-	"github.com/mainline-org/mainline/internal/gitops"
+	"github.com/mainline-org/mainline/internal/domain"
 	"github.com/mainline-org/mainline/internal/hub"
 	"github.com/spf13/cobra"
 )
 
 func newArchitectureCommand() *cobra.Command {
 	var ref, base string
-	read := func() (*gitops.Git, error) {
-		dir, err := os.Getwd()
-		if err != nil {
-			return nil, err
-		}
-		return gitops.New(dir)
-	}
-
 	cmd := &cobra.Command{
 		Use:   "architecture",
 		Short: "Inspect system architecture at a Git revision",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
-			git, err := read()
+			git, err := readArchitectureRepo()
 			if err != nil {
 				outputError(err)
 				return
@@ -57,7 +48,7 @@ func newArchitectureCommand() *cobra.Command {
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s → %s · %s\n", displayArchitectureText(edge.From), displayArchitectureText(edge.To), displayArchitectureText(edge.Label))
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "\nmainline architecture show <component> · mainline architecture --json")
+			fmt.Fprintln(cmd.OutOrStdout(), "\nmainline architecture show <component> · mainline explain <query> · mainline architecture behavior · mainline architecture evolution")
 			if len(snapshot.Flows) > 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "mainline architecture flows")
 			}
@@ -69,7 +60,7 @@ func newArchitectureCommand() *cobra.Command {
 		Short: "Show a component, its neighbors, and source evidence",
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
-			git, err := read()
+			git, err := readArchitectureRepo()
 			if err != nil {
 				outputError(err)
 				return
@@ -81,11 +72,12 @@ func newArchitectureCommand() *cobra.Command {
 			}
 			graph, found := snapshot.Component(args[0])
 			if !found {
-				outputError(fmt.Errorf("unknown architecture component %q", args[0]))
+				outputError(domain.NewRecoverableError(domain.ErrInvalidInput, fmt.Sprintf("unknown architecture component %q", args[0]), "run mainline architecture --json to list components"))
 				return
 			}
+			flows := snapshot.ComponentFlows(args[0])
 			if jsonOutput {
-				outputJSON(map[string]any{"commit": snapshot.Commit, "component": args[0], "graph": graph})
+				outputJSON(map[string]any{"commit": snapshot.Commit, "component": args[0], "graph": graph, "flows": flows})
 				return
 			}
 			out := cmd.OutOrStdout()
@@ -113,6 +105,9 @@ func newArchitectureCommand() *cobra.Command {
 					fmt.Fprintf(out, "  Decision: mainline show %s\n", displayArchitectureText(edge.Intent))
 				}
 			}
+			for _, flow := range flows {
+				fmt.Fprintf(out, "\nFlow: %s · %s\n", displayArchitectureText(flow.Name), displayArchitectureText(flow.Signature()))
+			}
 		},
 	})
 
@@ -121,33 +116,51 @@ func newArchitectureCommand() *cobra.Command {
 		Short: "Compare system and team architecture with another Git revision",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
-			git, err := read()
+			git, err := readArchitectureRepo()
 			if err != nil {
 				outputError(err)
 				return
 			}
-			before, err := hub.ReadArchitecture(git, base)
+			if strings.TrimSpace(base) == "" {
+				outputError(domain.NewError(domain.ErrInvalidInput, "--base must not be empty"))
+				return
+			}
+			report, err := hub.ReadReport(git, ref, base)
 			if err != nil {
 				outputError(err)
 				return
 			}
-			after, err := hub.ReadArchitecture(git, ref)
-			if err != nil {
-				outputError(err)
-				return
-			}
-			diffs := hub.CompareArchitecture(before, after)
+			diffs := report.Diff
 			if jsonOutput {
-				outputJSON(map[string]any{"commit": after.Commit, "diff": diffs})
+				outputJSON(map[string]any{"commit": report.Snapshot.Commit, "diff": diffs, "behavior_changes": report.BehaviorChanges, "recorded_changes": report.Changes()})
 				return
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s → %s\n", before.Commit[:12], after.Commit[:12])
+			fmt.Fprintf(out, "%s → %s\n", short12(report.Comparison.Commit), short12(report.Snapshot.Commit))
+			fmt.Fprintln(out, "\nBehavior and interface evidence")
+			if len(report.BehaviorChanges) == 0 {
+				fmt.Fprintln(out, "  No detected flow, state or rule differences")
+			}
+			for _, delta := range report.BehaviorChanges {
+				fmt.Fprintf(out, "  %s %s · %s\n", delta.Status, delta.Kind, displayArchitectureText(delta.Name))
+				for _, step := range delta.Before {
+					fmt.Fprintln(out, "    - "+displayArchitectureText(strings.TrimSpace(step.Label+" "+step.When)))
+				}
+				for _, step := range delta.After {
+					fmt.Fprintln(out, "    + "+displayArchitectureText(strings.TrimSpace(step.Label+" "+step.When)))
+				}
+			}
+			fmt.Fprintln(out, "\nRecorded changes in this range")
+			changes := report.Changes()
+			if len(changes) == 0 {
+				fmt.Fprintln(out, "  No matching change records. Behavior may still have changed.")
+			}
+			writeHistory(out, changes, true)
 			for _, source := range []string{"system", "design", "code"} {
 				change := diffs[source]
 				fmt.Fprintf(out, "\n%s\n", source)
 				if len(change.Added)+len(change.Removed)+len(change.Updated) == 0 {
-					fmt.Fprintln(out, "  No architecture changes")
+					fmt.Fprintln(out, "  No structural changes detected")
 				}
 				for _, item := range change.Added {
 					fmt.Fprintf(out, "  + %s\n", displayArchitectureText(item))
@@ -164,10 +177,10 @@ func newArchitectureCommand() *cobra.Command {
 	diff.Flags().StringVar(&base, "base", "HEAD^", "base Git branch or commit")
 	cmd.AddCommand(diff, &cobra.Command{
 		Use:   "flows [id-or-name]",
-		Short: "Show inferred business flows with source references",
+		Short: "Show inferred and team-authored flows with source references",
 		Args:  cobra.MaximumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
-			git, err := read()
+			git, err := readArchitectureRepo()
 			if err != nil {
 				outputError(err)
 				return
@@ -179,12 +192,12 @@ func newArchitectureCommand() *cobra.Command {
 			}
 			flows := snapshot.Flows[:0]
 			for _, flow := range snapshot.Flows {
-				if len(args) == 0 || args[0] == flow.ID || args[0] == flow.Name {
+				if len(args) == 0 || args[0] == flow.ID || strings.EqualFold(args[0], flow.Name) {
 					flows = append(flows, flow)
 				}
 			}
 			if len(args) != 0 && len(flows) == 0 {
-				outputError(fmt.Errorf("unknown architecture flow %q", args[0]))
+				outputError(domain.NewRecoverableError(domain.ErrInvalidInput, fmt.Sprintf("unknown architecture flow %q", args[0]), "run mainline architecture flows to list flows"))
 				return
 			}
 			if jsonOutput {
@@ -195,13 +208,76 @@ func newArchitectureCommand() *cobra.Command {
 			fmt.Fprintf(out, "Business flows at %s\n", snapshot.Commit[:12])
 			if len(flows) == 0 {
 				fmt.Fprintln(out, "No supported flows detected")
-			}
-			for _, flow := range flows {
-				fmt.Fprintf(out, "\n%s · %s\n", displayArchitectureText(flow.Name), displayArchitectureText(flow.Route))
-				for i, step := range flow.Steps {
-					fmt.Fprintf(out, "  %d. %s · %s\n", i+1, displayArchitectureText(step.Label), displayArchitectureText(strings.Join(step.Evidence, ", ")))
+			} else if len(args) == 0 {
+				for _, f := range flows {
+					fmt.Fprintf(out, "  %s · %s [%s] · %d steps · %d related tests\n", displayArchitectureText(f.Name), displayArchitectureText(f.Signature()), displayArchitectureText(f.Origin), len(f.Steps), len(f.Tests))
 				}
+				fmt.Fprintln(out, "\nmainline architecture flows <id-or-name> · mainline explain <id-or-name>")
+				return
 			}
+			writeBehavior(out, hub.Explanation{Flows: flows})
+		},
+	})
+	var limit int
+	evolution := &cobra.Command{
+		Use: "evolution [flow-or-file]", Short: "Trace changes reachable from the selected revision", Args: cobra.MaximumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			git, err := readArchitectureRepo()
+			if err != nil {
+				outputError(err)
+				return
+			}
+			if limit < 1 {
+				outputError(domain.NewError(domain.ErrInvalidInput, "--limit must be positive"))
+				return
+			}
+			report, err := hub.ReadReport(git, ref, "")
+			if err != nil {
+				outputError(err)
+				return
+			}
+			history := report.History
+			if len(args) == 1 {
+				history = report.Timeline(args[0])
+			}
+			history = history[:min(limit, len(history))]
+			if jsonOutput {
+				outputJSON(map[string]any{"commit": report.Snapshot.Commit, "history": history})
+				return
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Recorded history at %s (current lifecycle labels)\n", short12(report.Snapshot.Commit))
+			if len(history) == 0 {
+				fmt.Fprintln(out, "No matching change records")
+			}
+			writeHistory(out, history, true)
+		},
+	}
+	evolution.Flags().IntVar(&limit, "limit", 10, "Maximum records, newest first")
+	cmd.AddCommand(evolution, &cobra.Command{
+		Use: "behavior", Short: "Inspect state transitions, rule checks and current human guards", Args: cobra.NoArgs,
+		Run: func(cmd *cobra.Command, args []string) {
+			git, err := readArchitectureRepo()
+			if err != nil {
+				outputError(err)
+				return
+			}
+			report, err := hub.ReadReport(git, ref, "")
+			if err != nil {
+				outputError(err)
+				return
+			}
+			result := hub.Explanation{Commit: report.Snapshot.Commit, States: report.Snapshot.States, Rules: report.Snapshot.Rules, Guards: report.Guards}
+			if jsonOutput {
+				outputJSON(result)
+				return
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Behavior at %s · source checks do not establish runtime behavior\n", short12(result.Commit))
+			if !result.Found() {
+				fmt.Fprintln(out, "No supported rules or transitions detected")
+			}
+			writeBehavior(out, result)
 		},
 	})
 	return cmd

@@ -82,33 +82,14 @@ func Export(store *storage.Store, opts ExportOptions) (*ExportResult, error) {
 	model.Dashboard = buildDashboard(model)
 	if opts.ArchitectureRef != "" {
 		repo := gitops.NewFromRoot(model.Source.RepoPath)
-		snapshot, err := loadArchitecture(repo, opts.ArchitectureRef)
+		model.Architecture, err = buildReport(repo, opts.ArchitectureRef, opts.ArchitectureBase, view, model.Intents, true)
 		if err != nil {
 			return nil, fmt.Errorf("hub architecture: %w", err)
 		}
-		model.Architecture = &architectureView{Snapshot: snapshot}
-		sources := []architectureSnapshot{snapshot}
-		base := opts.ArchitectureBase
-		if base == "" {
-			for _, intent := range model.Intents {
-				if intent.CodeCommit == snapshot.Commit && intent.BaseCommit != "" && intent.BaseCommit != snapshot.Commit {
-					base = intent.BaseCommit
-					break
-				}
-			}
+		model.Architecture.Repository = filepath.Base(repo.RepoRoot)
+		if common, err := repo.CommonDir(); err == nil && filepath.Base(common) == ".git" {
+			model.Architecture.Repository = filepath.Base(filepath.Dir(common))
 		}
-		if base != "" {
-			before, err := loadArchitecture(repo, base)
-			if err != nil && opts.ArchitectureBase != "" {
-				return nil, fmt.Errorf("hub architecture comparison: %w", err)
-			}
-			if err == nil {
-				model.Architecture.Comparison = compareArchitecture(before, snapshot)
-				model.Architecture.SystemChanges = relationshipChanges(before.System, snapshot.System)
-				sources = append(sources, before)
-			}
-		}
-		populateArchitectureSources(repo, model.Architecture, sources...)
 	}
 	if len(opts.CoverageRows) > 0 {
 		model.TeamHealth.Coverage = BuildCoverageSummary(opts.CoverageRows)
@@ -895,7 +876,7 @@ func writeSite(dir string, m *HubModel) error {
 		if lang != LangEN {
 			base = filepath.Join(dir, lang)
 		}
-		for _, sub := range []string{"intents", "files", "actors"} {
+		for _, sub := range []string{"intents", "files", "actors", "flows"} {
 			if err := os.MkdirAll(filepath.Join(base, sub), 0o755); err != nil {
 				return err
 			}
@@ -954,21 +935,11 @@ type searchEntry struct {
 
 func writeSearchIndex(dir string, m *HubModel) error {
 	var entries []searchEntry
+	if m.Architecture != nil {
+		entries = append(entries, architectureSearch(m.Architecture)...)
+	}
 	for _, in := range m.Intents {
-		text := strings.Join([]string{
-			in.Title, in.What, in.Why, in.UserGoal,
-		}, " ")
-		for _, d := range in.Decisions {
-			text += " " + d.Point + " " + d.Chose
-		}
-		for _, r := range in.Risks {
-			text += " " + r
-		}
-		for _, ap := range in.AntiPatterns {
-			text += " " + ap.What
-		}
-		text += " " + strings.Join(in.Tags, " ")
-		text += " " + strings.Join(in.Subsystems, " ")
+		text := in.searchText() + " " + in.Status
 		entries = append(entries, searchEntry{
 			Type: "intent", Title: in.Title, URL: "intents/" + in.ID + ".html", Text: text,
 		})
