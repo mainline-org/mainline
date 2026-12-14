@@ -241,3 +241,23 @@ func (s Service) Refresh() { s.rebuild(); if changed { s.rebuild() } }`))
 		t.Fatal("unsafe rule path")
 	}
 }
+
+func TestRuleFocusesTheFlowOnMatchingTestsAndDecisions(t *testing.T) {
+	snap := architectureSnapshot{Flows: []architectureFlow{{ID: "cmd", Name: "Refresh", Tests: []flowTest{
+		{Name: "TestRefresh", Match: "Refresh"},
+		{Name: "TestRefreshAfterSave", Match: "Refresh"},
+		{Name: "TestSaveWithoutRebuild", Match: "Refresh"},
+	}}}}
+	rule := behaviorRule{ID: "refresh-after-save", Name: "Refresh after save", Flow: "cmd", Intent: "int", Check: &callCheck{File: "app.go", Function: "Service.Refresh", Calls: "rebuild", MinCalls: 2, After: "save"}}
+	if err := snap.applyDesign(designDocument{Rules: []behaviorRule{rule}}, newSystemScan(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Rules[0].Tests) != 1 || snap.Flows[0].Tests[0].Name != "TestRefreshAfterSave" {
+		t.Fatalf("unrelated flow tests attached to rule: %+v", snap.Rules)
+	}
+	v := &architectureView{Snapshot: snap}
+	record := HubIntent{ID: "int", Decisions: []HubDecision{{Point: "Output format"}, {Point: "Save", Chose: "rebuild the index"}}}
+	if choice := v.FlowDecision("cmd", record); choice == nil || choice.Point != "Save" {
+		t.Fatalf("expected the matching decision, got %+v", choice)
+	}
+}

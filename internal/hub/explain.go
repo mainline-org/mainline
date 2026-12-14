@@ -70,21 +70,8 @@ func (e Explanation) Brief() Explanation {
 		brief.Flows = append(brief.Flows, flow)
 	}
 	for _, record := range e.Decisions {
-		best, score := 0, 0
-		for i, d := range record.Decisions {
-			value := strings.ToLower(d.Point + " " + d.Chose)
-			n := 0
-			for _, term := range terms {
-				if term != "" && strings.Contains(value, term) {
-					n++
-				}
-			}
-			if n > score {
-				best, score = i, n
-			}
-		}
-		if score > 0 {
-			record.Decisions = record.Decisions[best : best+1]
+		if d := matchingDecision(record.Decisions, terms); d != nil {
+			record.Decisions = []HubDecision{*d}
 		}
 		if len(record.Decisions) > 0 && len(record.Decisions) <= 3 {
 			record.Why = ""
@@ -94,6 +81,29 @@ func (e Explanation) Brief() Explanation {
 		brief.Decisions = append(brief.Decisions, record)
 	}
 	return brief
+}
+
+// Prefer the checked operation over a generic flow name. If it occurs
+// in several choices, retain the overall context instead of picking one.
+func matchingDecision(decisions []HubDecision, terms []string) *HubDecision {
+	for i := len(terms) - 1; i >= 0; i-- {
+		if terms[i] == "" {
+			continue
+		}
+		var match *HubDecision
+		for j, d := range decisions {
+			if strings.Contains(strings.ToLower(d.Point+" "+d.Chose), terms[i]) {
+				if match != nil {
+					return nil
+				}
+				match = &decisions[j]
+			}
+		}
+		if match != nil {
+			return match
+		}
+	}
+	return nil
 }
 
 func (s *systemScan) symbols() []symbolRef {

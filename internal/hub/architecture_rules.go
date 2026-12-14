@@ -120,8 +120,21 @@ func (s *architectureSnapshot) applyDesign(doc designDocument, scan *systemScan,
 			for _, f := range s.Flows {
 				if f.ID == rule.Flow {
 					linked = true
-					if len(rule.Tests) == 0 {
-						rule.Tests = f.Tests
+					if len(rule.Tests) == 0 && rule.Check != nil {
+						// Direct calls to a command can cover many unrelated
+						// scenarios. Only highlight tests naming this operation.
+						focused := func(t flowTest) bool {
+							name := strings.ToLower(t.Name)
+							return strings.Contains(name, strings.ToLower(f.Name)) &&
+								(strings.Contains(name, strings.ToLower(rule.Check.Calls)) ||
+									(rule.Check.After != "" && strings.Contains(name, strings.ToLower(rule.Check.After))))
+						}
+						sort.SliceStable(f.Tests, func(i, j int) bool { return focused(f.Tests[i]) && !focused(f.Tests[j]) })
+						for _, test := range f.Tests {
+							if focused(test) {
+								rule.Tests = append(rule.Tests, test)
+							}
+						}
 					}
 					break
 				}

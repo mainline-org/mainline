@@ -45,6 +45,16 @@ func (v *architectureView) FlowRules(id string) []behaviorRule {
 	return rules
 }
 
+func (v *architectureView) FlowDecision(id string, in HubIntent) *HubDecision {
+	var terms []string
+	for _, rule := range v.FlowRules(id) {
+		if rule.Intent == in.ID && rule.Check != nil {
+			terms = append(terms, strings.ToLower(rule.Check.Calls))
+		}
+	}
+	return matchingDecision(in.Decisions, terms)
+}
+
 func (v *architectureView) FlowDelta(id string) *behaviorDelta {
 	for i := range v.BehaviorChanges {
 		if d := &v.BehaviorChanges[i]; d.Kind == "flow" && d.ID == id {

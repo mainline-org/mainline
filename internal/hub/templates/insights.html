@@ -145,7 +145,10 @@
             <article class="flow-reason">
               <span class="status status-{{.Status}}">{{.Status}}</span>
               <a href="../intents/{{.ID}}.html">{{.Title}}</a>
-              {{if .Why}}<p>{{shortText .Why}}</p>{{end}}
+              {{with $.Architecture.FlowDecision $flow.ID .}}
+              <p><strong>{{.Point}}</strong><br>{{.Chose}}</p>
+              {{if .Rationale}}<p>{{shortText .Rationale}}</p>{{end}}
+              {{else}}{{if .Why}}<p>{{shortText .Why}}</p>{{end}}{{end}}
               {{if .Decisions}}<details><summary>{{t $.Lang "ins.full"}}</summary>
                 {{range .Decisions}}<p><strong>{{.Point}}</strong><br>{{.Chose}}</p>{{if .Rationale}}<p class="muted">{{.Rationale}}</p>{{end}}{{end}}
               </details>{{end}}

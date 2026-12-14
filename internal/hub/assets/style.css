@@ -43,7 +43,7 @@ a:hover { text-decoration: underline; }
 
 /* Dashboard two-column: main sections + recent intents sidebar */
 .dashboard-grid { display: grid; grid-template-columns: 1fr 260px; gap: 28px; }
-.dashboard-main { min-width: 0; }
+.dashboard-main, .dashboard-sidebar { min-width: 0; }
 .dashboard-sidebar { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 120px); overflow-y: auto; padding-left: 20px; border-left: 1px solid var(--line); }
 .dashboard-sidebar h3 { font-size: 0.9em; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .intent-sidebar-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
