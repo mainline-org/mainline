@@ -18,7 +18,7 @@
   {{if eq .NavActive "index"}}{{$flows = firstFlows $flows}}{{end}}
   {{range $flows}}
     <a href="{{flowURL .ID}}" class="flow-tile" data-filter-row>
-      <span class="flow-tile-title">{{.Name}}{{if $.Architecture.FlowDelta .ID}}<small class="diff-mark">± {{t $.Lang "ins.updated"}}</small>{{end}}</span>
+      <span class="flow-tile-title">{{.Name}}{{with $.Architecture.FlowDelta .ID}}<small class="diff-mark">{{.Mark}} {{ins $.Lang .Status}}</small>{{end}}</span>
       <span class="flow-summary">{{if .Summary}}{{.Summary}}{{else}}{{.Signature}}{{end}}</span>
       {{if ne $.NavActive "index"}}<code>{{.Signature}}</code>{{end}}
     </a>
@@ -47,7 +47,7 @@
   <header class="flow-intro">
     <h1>{{$flow.Name}}</h1>
     <span class="source-tag">{{ins .Lang $flow.Origin}}</span>
-    {{with .Architecture.FlowDelta $flow.ID}}<a class="diff-mark" href="../evolution.html#{{.Anchor}}">{{if eq .Status "added"}}+{{else}}±{{end}} {{ins $.Lang .Status}}</a>{{end}}
+    {{with .Architecture.FlowDelta $flow.ID}}<a class="diff-mark" href="../evolution.html#{{.Anchor}}">{{.Mark}} {{ins $.Lang .Status}}</a>{{end}}
     {{if $flow.Route}}<p><code>{{$flow.Signature}}</code></p>{{end}}
     {{if $flow.Summary}}<p class="lead">{{$flow.Summary}}</p>{{end}}
   </header>
@@ -257,7 +257,7 @@
   <h2>{{t $.Lang "ins.changes"}}</h2>
   {{range $.Architecture.BehaviorChanges}}
   <article class="delta-panel" id="{{.Anchor}}">
-    <header><span class="change-{{.Status}}">{{if eq .Status "added"}}+{{else if eq .Status "removed"}}−{{else}}±{{end}} {{ins $.Lang .Status}}</span>
+    <header><span class="change-{{.Status}}">{{.Mark}} {{ins $.Lang .Status}}</span>
       {{if and (eq .Kind "flow") (flowByID $.Architecture .ID)}}<a href="{{flowURL .ID}}">{{.Name}} →</a>{{else}}<strong>{{.Name}}</strong>{{end}}</header>
     <div class="delta-pair">
       {{if .Before}}<div class="delta-before"><strong>− {{t $.Lang "ins.before"}}</strong>

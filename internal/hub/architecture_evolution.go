@@ -39,6 +39,17 @@ func (d behaviorDelta) Anchor() string {
 	return architectureAnchor("delta", d.Kind+":"+d.ID)
 }
 
+func (d behaviorDelta) Mark() string {
+	switch d.Status {
+	case "added":
+		return "+"
+	case "removed":
+		return "−"
+	default:
+		return "±"
+	}
+}
+
 func (f architectureFlow) signature() string {
 	var method, route string
 	for _, part := range strings.Fields(f.Route) {

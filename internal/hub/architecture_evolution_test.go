@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"html"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,9 +118,10 @@ func TestInsightPagesAndSearchIncludeSourceOutcomesInBothLanguages(t *testing.T)
 	in := HubIntent{ID: "int_body", Status: "proposed", Title: "Check close", APIChanges: []domain.APIChange{{Signature: "CloseOrder()", Compatibility: "breaking"}}, BehavioralChanges: []string{"Return INVALID_BODY"}, Decisions: []HubDecision{{Point: "Empty body", Chose: "Reject it"}}}
 	flow := architectureFlow{ID: "orders:close", Name: "CloseOrder", Summary: "Finish an order", Origin: "inferred", Route: "public method=PUT path=/orders", Steps: []architectureFlowStep{flowStep("accept", "a.go:7")}, Outcomes: []architectureFlowStep{flowStep("400 INVALID_BODY", "a.go:4")}, Tests: []flowTest{{Name: "TestEmpty", Evidence: "a_test.go:8"}}}
 	model := &HubModel{Intents: []HubIntent{in}, Architecture: &architectureView{
-		Snapshot:   architectureSnapshot{Commit: "deadbeef", Flows: []architectureFlow{flow}, Rules: []behaviorRule{{ID: "reject", Name: "INVALID_BODY", Flow: flow.ID, Origin: "documentation", Status: "literal"}}},
-		Comparison: &architectureComparison{Commit: "aabbccdd"},
-		History:    []ChangeEvent{{ID: in.ID, Title: in.Title, Status: in.Status, Commit: "deadbeef", FlowIDs: []string{flow.ID}, InRange: true, APIChanges: in.APIChanges}},
+		Snapshot:        architectureSnapshot{Commit: "deadbeef", Flows: []architectureFlow{flow}, Rules: []behaviorRule{{ID: "reject", Name: "INVALID_BODY", Flow: flow.ID, Origin: "documentation", Status: "literal"}}},
+		Comparison:      &architectureComparison{Commit: "aabbccdd"},
+		BehaviorChanges: []behaviorDelta{{ID: flow.ID, Name: flow.Name, Kind: "flow", Status: "added"}},
+		History:         []ChangeEvent{{ID: in.ID, Title: in.Title, Status: in.Status, Commit: "deadbeef", FlowIDs: []string{flow.ID}, InRange: true, APIChanges: in.APIChanges}},
 	}}
 	dir := t.TempDir()
 	if err := writeSite(dir, model); err != nil {
@@ -131,13 +133,16 @@ func TestInsightPagesAndSearchIncludeSourceOutcomesInBothLanguages(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
+		text := html.UnescapeString(string(data))
 		for _, val := range values {
-			if !strings.Contains(string(data), val) {
+			if !strings.Contains(text, val) {
 				t.Errorf("%s missing %s", file, val)
 			}
 		}
 	}
 	check("data/search_index.json", "CloseOrder", "INVALID_BODY", "breaking", "TestEmpty")
+	check("index.html", "+ Added")
+	check("zh/flows.html", "+ 已新增")
 	for _, lang := range []string{"", "zh/"} {
 		check(lang+"index.html", "CloseOrder", "flows/", "evolution.html")
 		check(lang+"behavior.html", "INVALID_BODY")
