@@ -234,6 +234,7 @@ func init() {
 	// Setup & repair — one-time per repo or when something breaks.
 	initCmd.GroupID = groupSetup.ID
 	doctorCmd.GroupID = groupSetup.ID
+	registerProposalReview(doctorCmd)
 	agentsCmd.GroupID = groupSetup.ID
 	actorCmd.GroupID = groupSetup.ID
 

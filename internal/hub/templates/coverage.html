@@ -1,19 +1,75 @@
 {{define "coverage"}}{{template "header" .}}
-<section class="hero">
-  <div>
-    <p class="eyebrow">{{t .Lang "coverage.eyebrow"}}</p>
-    <h1>{{t .Lang "coverage.headline"}}</h1>
-    <p class="lead">{{t .Lang "coverage.lead"}}</p>
+{{$d := .CoverageDetail}}{{$c:=.TeamHealth.Coverage}}{{$lang:=.Lang}}{{$den:=add $c.CoveredCommits $c.UncoveredCommits}}
+<section class="record-work" data-records>
+  <header class="desk-head">
+    <h1>{{if $c.Available}}{{$c.UncoveredCommits}} {{ws .Lang "gaps"}}{{else}}{{ws .Lang "review"}}{{end}}</h1>
+    {{if $c.Available}}<span class="muted">{{ws .Lang "window"}} {{len $d.Commits}} {{ws .Lang "commitUnit"}} · {{$c.CoveredCommits}} {{ws .Lang "direct"}} · {{sub (len $d.Commits) $den}} {{ws .Lang "skipped"}}</span>{{end}}
+  </header>
+  {{if or $d.Groups $d.Proposals}}
+  <div class="desk-grid">
+    <div class="desk-card record-list">
+      {{if $c.Available}}
+      <div class="strip-head"><h2>{{len $d.Groups}} {{ws .Lang "group"}}</h2><span>{{ws .Lang "ratio"}} {{$c.CoveredCommits}} / {{$den}} {{if $den}}· {{coverageRatio $c.CoverageRatio}}{{end}}</span></div>
+      {{range $i,$g:=$d.Groups}}
+        <a class="record-row" href="#gap-{{$i}}" data-row>
+          <span class="row-symbol {{if eq .Kind "import_failed"}}state-import_failed{{end}}" aria-hidden="true">{{if eq .Kind "import_failed"}}!{{else}}⑂{{end}}</span>
+          <span><strong>{{ws $lang .Kind}}</strong><small>{{if .PR}}PR #{{.PR}}{{end}} {{range .Related}} · {{.}}{{end}}{{if .Mentioned}} · {{.Mentioned}}{{end}}{{if not .PR}}{{shortHash (index .Commits 0)}}{{end}}</small></span>
+          <span>{{len .Commits}} {{ws $lang "commitUnit"}}</span>
+        </a>
+      {{else}}{{if not $c.UncoveredCommits}}<p>{{ws $lang "noGaps"}}</p>{{end}}
+      {{end}}{{end}}
+      {{if $d.Proposals}}
+      <div class="strip-head"><h2>{{ws .Lang "proposals"}} · {{len $d.Proposals}}</h2><span>{{ws .Lang "separate"}}</span></div>
+      {{range $i,$p:=$d.Proposals}}
+        <a class="record-row" href="#proposal-{{$i}}" data-row>
+          <span class="row-symbol" aria-hidden="true">◷</span>
+          <span><strong>{{if .PR}}PR #{{.PR}} · {{end}}{{.IntentID}}</strong><small>{{with index $.KnownIntents .IntentID}}{{.Title}}{{end}}</small></span>
+          <span class="state-tag state-{{.State}}">{{ws $lang .State}}</span>
+        </a>
+      {{end}}{{end}}
+    </div>
+    <aside class="desk-card selection-card">
+      {{range $i,$g:=$d.Groups}}
+      <article id="gap-{{$i}}" tabindex="-1">
+        <span class="state-tag state-{{.Kind}}">{{ws $lang .Kind}}</span>
+        <h2>{{if .PR}}PR #{{.PR}} · {{end}}{{len .Commits}} {{ws $lang "commitUnit"}}</h2>
+        <p>{{ws $lang (print .Kind ".note")}}</p>
+        <h3>{{ws $lang "links"}}</h3>
+        <div class="record-head">
+          {{if .PRURL}}<a href="{{.PRURL}}">PR #{{.PR}} ↗</a>{{end}}
+          {{if .CommentURL}}<a href="{{.CommentURL}}">{{ws $lang "bot"}} ↗</a>{{end}}
+          {{with .Mentioned}}<code>{{.}}</code>{{end}}
+          {{range .Related}}{{if index $.KnownIntents .}}<a href="intents/{{.}}.html">{{.}} →</a>{{else}}<code>{{.}}</code>{{end}}{{end}}
+        </div>
+        <ul class="commit-proof">
+          {{range $sha:=.Commits}}{{range $d.Commits}}{{if eq .Commit $sha}}
+          <li><a href="#commit-{{.Commit}}"><code>{{shortHash .Commit}}</code></a> {{.Subject}}</li>
+          {{end}}{{end}}{{end}}
+        </ul>
+        {{if .Merge}}<div class="record-head muted">{{ws $lang "merge"}} <code title="{{.Merge}}">{{shortHash .Merge}}</code> {{ws $lang "tip"}} <code title="{{.Head}}">{{shortHash .Head}}</code></div>{{end}}
+        {{with $.Architecture}}{{if and .Range .Range.PR (eq .Range.PR $g.PR)}}<p><a href="evolution.html">{{ws $lang "seeRange"}} →</a></p>{{end}}{{end}}
+      </article>
+      {{end}}
+      {{range $i,$p:=$d.Proposals}}
+      <article id="proposal-{{$i}}" tabindex="-1">
+        <span class="state-tag state-{{.State}}">{{ws $lang .State}}</span>
+        <h2>{{with index $.KnownIntents .IntentID}}{{.Title}}{{else}}{{.IntentID}}{{end}}</h2>
+        <p>{{if .PR}}{{ws $lang "prHead"}}{{else}}{{ws $lang "prUnknown"}}{{end}}</p>
+        <h3>{{ws $lang "links"}}</h3>
+        <div class="record-head">
+          {{if .PRURL}}<a href="{{.PRURL}}">PR #{{.PR}} ↗</a>{{end}}
+          {{if index $.KnownIntents .IntentID}}<a href="intents/{{.IntentID}}.html">{{.IntentID}} →</a>{{end}}
+          {{with .CodeCommit}}<code title="{{.}}">{{shortCommit .}}</code>{{end}}
+        </div>
+      </article>
+      {{end}}
+      <div class="record-note">{{t $lang "coverage.lead"}}</div>
+    </aside>
   </div>
-  {{if .TeamHealth.Coverage.Available}}
-  <div class="health-panel">
-    <div class="health-number">{{coverageRatio .TeamHealth.Coverage.CoverageRatio}}</div>
-    <div class="muted">{{t .Lang "coverage.covered_suffix"}}</div>
-    <div class="health-line"><span>{{.TeamHealth.Coverage.CoveredCommits}}</span> {{t .Lang "coverage.covered_count"}}</div>
-    <div class="health-line"><span>{{.TeamHealth.Coverage.UncoveredCommits}}</span> {{t .Lang "coverage.uncovered_count"}}</div>
-    {{if .TeamHealth.Coverage.HighRiskUncoveredCommits}}<div class="health-line risk"><span>{{.TeamHealth.Coverage.HighRiskUncoveredCommits}}</span> {{t .Lang "coverage.high_risk_uncovered"}}</div>{{end}}
-  </div>
-  {{end}}
+  {{else if and $c.Available (not $c.UncoveredCommits)}}<p>{{ws .Lang "noGaps"}}</p>{{end}}
+  <footer class="desk-foot"><code>mainline gaps{{if $d.GitHub}} --github{{end}}</code>
+  <span>{{with $d.GitHub}}GitHub · {{if eq .Status "checked"}}{{ws $lang "checked"}}{{else if eq .Status "partial"}}{{ws $lang "partialGithub"}}{{else}}{{ws $lang "sourceUnavailable"}}{{end}} · {{.CheckedAt}}{{else}}{{ws $lang "offline"}}{{end}}</span>
+  </footer>
 </section>
 
 {{if not .TeamHealth.Coverage.Available}}
@@ -33,7 +89,7 @@
 </thead>
 <tbody>
 {{range .CoverageDetail.Commits}}
-<tr class="cov-{{.State}}{{if .HighRisk}} risk{{end}}">
+<tr id="commit-{{.Commit}}" class="cov-{{.State}}{{if .HighRisk}} risk{{end}}">
   <td><span class="status status-{{.State}}">{{.State}}</span></td>
   <td><code>{{shortCommit .Commit}}</code></td>
   <td>{{.Subject}}{{if .SkipReason}} <span class="muted">— {{.SkipReason}}</span>{{end}}</td>

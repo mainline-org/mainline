@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mainline-org/mainline/internal/domain"
 	"github.com/mainline-org/mainline/internal/engine"
 	"github.com/mainline-org/mainline/internal/hub"
 )
@@ -24,6 +25,7 @@ import (
 // internal/hub/model.go) is the contract we plan to keep.
 
 var (
+	hubGitHub                    bool
 	hubArchitectureRef           string
 	hubArchitectureBase          string
 	hubExportOpen                bool
@@ -147,7 +149,7 @@ inferred fork PR contribution records in the opened Hub.`,
 }
 
 func buildHubExportOptions(svc *engine.Service, out string) hub.ExportOptions {
-	covRows, covWin := buildHubCoverageInput(svc)
+	covRows, review := buildHubCoverageInput(svc)
 	branch, _ := svc.Git.CurrentBranch()
 	lastSync, _ := svc.GetLastSyncForCLI()
 	source := hub.HubSource{
@@ -164,7 +166,8 @@ func buildHubExportOptions(svc *engine.Service, out string) hub.ExportOptions {
 		ArchitectureBase: hubArchitectureBase,
 		OutputDir:        out,
 		CoverageRows:     covRows,
-		CoverageWindow:   covWin,
+		CoverageWindow:   engine.CoverageWindowSize,
+		RecordReview:     review,
 		Source:           source,
 		SiblingDrafts:    hubSiblingDrafts(svc.SiblingDraftsForCLI()),
 	}
@@ -248,29 +251,17 @@ func openInBrowser(path string) {
 
 // buildHubCoverageInput pulls the engine's CoverageWindow output and
 // flattens it into hub.CoverageInputCommit rows. Best-effort: any
-// error returns (nil, 0) and Hub falls back to the partial-data
+// error returns an empty result and Hub falls back to the partial-data
 // rendering — coverage is a nice-to-have for the dashboard, never a
 // blocker. HighRisk is set when an uncovered commit's subject
 // suggests a high-impact area (security/auth/payment/etc).
-func buildHubCoverageInput(svc *engine.Service) ([]hub.CoverageInputCommit, int) {
-	view, _ := svc.Store.ReadMainlineView()
-	cfg, _ := svc.GetTeamConfigForCLI()
-	if view == nil || cfg == nil {
-		return nil, 0
-	}
-	cov, err := svc.CoverageWindow(engine.CoverageWindowSize, view, cfg)
+func buildHubCoverageInput(svc *engine.Service) ([]hub.CoverageInputCommit, domain.RecordReview) {
+	review, err := svc.GapsWithReview(hubGitHub)
 	if err != nil {
-		return nil, 0
+		return nil, domain.RecordReview{}
 	}
-	risky := map[string]bool{}
-	for i := range view.Intents {
-		iv := &view.Intents[i]
-		if iv.Summary != nil && len(iv.Summary.Risks) > 0 {
-			risky[iv.IntentID] = true
-		}
-	}
-	out := make([]hub.CoverageInputCommit, 0, len(cov))
-	for _, c := range cov {
+	out := make([]hub.CoverageInputCommit, 0, len(review.Rows))
+	for _, c := range review.Rows {
 		row := hub.CoverageInputCommit{
 			Commit:      c.Commit,
 			Subject:     c.Subject,
@@ -288,7 +279,7 @@ func buildHubCoverageInput(svc *engine.Service) ([]hub.CoverageInputCommit, int)
 		}
 		out = append(out, row)
 	}
-	return out, engine.CoverageWindowSize
+	return out, review.RecordReview
 }
 
 // isLikelyHighRisk is a conservative subject-line scanner for
@@ -339,6 +330,7 @@ func init() {
 	hubOpenCmd.Flags().StringVar(&hubExternalContributionsPath, "external-contributions", "",
 		"JSON file of imported/inferred external PR contributions to show in Hub")
 	for _, cmd := range []*cobra.Command{hubExportCmd, hubOpenCmd} {
+		cmd.Flags().BoolVar(&hubGitHub, "github", false, githubReviewHelp)
 		cmd.Flags().StringVar(&hubArchitectureRef, "architecture-ref", "HEAD", "commit or branch to visualize")
 		cmd.Flags().StringVar(&hubArchitectureBase, "architecture-base", "", "compare team architecture with this Git revision")
 	}

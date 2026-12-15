@@ -16,18 +16,30 @@ type designDocument struct {
 	Rules  []behaviorRule     `json:"rules,omitempty"`
 }
 
+// Optional team-authored captions are displayed only while the guarded
+// call pattern still matches. They never establish a new source claim.
+type ruleGuide struct {
+	Question      string   `json:"question"`
+	Changed       string   `json:"changed"`
+	Unchanged     string   `json:"no-change"`
+	Disabled      string   `json:"disabled"`
+	WithoutRepeat string   `json:"without-repeat"`
+	Steps         []string `json:"steps,omitempty"`
+}
+
 type behaviorRule struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Why      string     `json:"why,omitempty"`
-	When     string     `json:"when,omitempty"`
-	Flow     string     `json:"flow,omitempty"`
-	Intent   string     `json:"intent,omitempty"`
-	Origin   string     `json:"origin"`
-	Status   string     `json:"status"`
-	Evidence []string   `json:"evidence,omitempty"`
-	Tests    []flowTest `json:"tests,omitempty"`
-	Check    *callCheck `json:"check,omitempty"`
+	Guide    map[string]ruleGuide `json:"guide,omitempty"`
+	ID       string               `json:"id"`
+	Name     string               `json:"name"`
+	Why      string               `json:"why,omitempty"`
+	When     string               `json:"when,omitempty"`
+	Flow     string               `json:"flow,omitempty"`
+	Intent   string               `json:"intent,omitempty"`
+	Origin   string               `json:"origin"`
+	Status   string               `json:"status"`
+	Evidence []string             `json:"evidence,omitempty"`
+	Tests    []flowTest           `json:"tests,omitempty"`
+	Check    *callCheck           `json:"check,omitempty"`
 }
 
 // Check a narrow syntax property of a Go method without executing user code.
@@ -46,6 +58,7 @@ func validDesignPath(filename string) bool {
 }
 
 func (s *architectureSnapshot) applyDesign(doc designDocument, scan *systemScan, files map[string]string) error {
+	s.sharedReads = scan.designReads(s.Design)
 	ids := make(map[string]bool)
 	for _, f := range s.Flows {
 		ids[f.ID] = true
@@ -56,6 +69,7 @@ func (s *architectureSnapshot) applyDesign(doc designDocument, scan *systemScan,
 		}
 		ids[f.ID] = true
 		f.Origin = "team"
+		f.Scenarios = nil
 		for _, steps := range [][]architectureFlowStep{f.Steps, f.Outcomes} {
 			for _, step := range steps {
 				if strings.TrimSpace(step.Label) == "" {
@@ -117,8 +131,11 @@ func (s *architectureSnapshot) applyDesign(doc designDocument, scan *systemScan,
 		}
 		if rule.Flow != "" {
 			linked := false
-			for _, f := range s.Flows {
+			for i, f := range s.Flows {
 				if f.ID == rule.Flow {
+					if len(f.Scenarios) == 0 {
+						s.Flows[i].Scenarios = projection(f, rule)
+					}
 					linked = true
 					if len(rule.Tests) == 0 && rule.Check != nil {
 						// Direct calls to a command can cover many unrelated

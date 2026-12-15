@@ -5,12 +5,10 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
-	"path"
 	"sort"
 	"strings"
 )
 
-type commandEntry struct{ dir, name, summary, source, method, factory string }
 type fieldWrite struct{ field, ref string }
 type codeSite struct{ source, condition, sentinel string }
 type statusPair struct{ dir, name, field, empty, filled, ref string }
@@ -30,8 +28,6 @@ type stateTransition struct {
 	Evidence []string `json:"evidence"`
 }
 
-// Only associate a Cobra command with a same-named method actually called by
-// its handler. Cross-package resolution additionally requires a unique method.
 func (s *systemScan) scanEntries(dir string, file *ast.File, imports map[string]string, fset *token.FileSet, ref func(token.Pos) string) {
 	for _, decl := range file.Decls {
 		if group, ok := decl.(*ast.GenDecl); ok && group.Tok == token.CONST {
@@ -52,6 +48,7 @@ func (s *systemScan) scanEntries(dir string, file *ast.File, imports map[string]
 		parents = append(parents, n)
 		switch x := n.(type) {
 		case *ast.FuncDecl:
+			s.observeBuilder(dir, x, imports)
 			if x.Recv == nil && x.Type.Results != nil && len(x.Type.Results.List) > 0 {
 				result := x.Type.Results.List[0].Type
 				if ptr, ok := result.(*ast.StarExpr); ok {
@@ -82,57 +79,9 @@ func (s *systemScan) scanEntries(dir string, file *ast.File, imports map[string]
 				})
 			}
 		case *ast.CompositeLit:
-			typ, ok := x.Type.(*ast.SelectorExpr)
-			if !ok || typ.Sel.Name != "Command" {
-				return true
-			}
-			pkg, ok := typ.X.(*ast.Ident)
-			if !ok || imports[pkg.Name] != "github.com/spf13/cobra" {
-				return true
-			}
-			var handler *ast.FuncLit
-			entry := commandEntry{dir: dir, source: ref(x.Pos())}
-			for _, v := range x.Elts {
-				pair, ok := v.(*ast.KeyValueExpr)
-				if !ok {
-					continue
-				}
-				switch {
-				case isIdent(pair.Key, "Use"):
-					entry.name, _, _ = strings.Cut(literalString(pair.Value), " ")
-				case isIdent(pair.Key, "Short"):
-					entry.summary = literalString(pair.Value)
-				case isIdent(pair.Key, "Run"), isIdent(pair.Key, "RunE"):
-					handler, _ = pair.Value.(*ast.FuncLit)
-				}
-			}
-			if entry.name == "" || handler == nil {
-				return true
-			}
-			locals := make(map[string]string)
-			ast.Inspect(handler.Body, func(n ast.Node) bool {
-				if a, ok := n.(*ast.AssignStmt); ok && len(a.Lhs) > 0 && len(a.Rhs) == 1 {
-					if id, ok := a.Lhs[0].(*ast.Ident); ok {
-						if call, ok := a.Rhs[0].(*ast.CallExpr); ok {
-							if factory, ok := call.Fun.(*ast.Ident); ok {
-								locals[id.Name] = dir + ":" + factory.Name
-							}
-						}
-					}
-				}
-				if call, ok := n.(*ast.CallExpr); ok {
-					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.EqualFold(sel.Sel.Name, strings.ReplaceAll(entry.name, "-", "")) {
-						if id, ok := sel.X.(*ast.Ident); ok && imports[id.Name] == "" {
-							entry.factory = locals[id.Name]
-							entry.method = sel.Sel.Name
-						}
-					}
-				}
-				return true
-			})
-			if entry.method != "" {
-				s.commands = append(s.commands, entry)
-			}
+			s.observeCommand(dir, x, parents, imports, fset, ref)
+		case *ast.CallExpr:
+			s.observeRegistration(dir, x, parents, ref)
 		}
 		return true
 	})
@@ -160,41 +109,6 @@ func errorSentinel(parents []ast.Node, imports map[string]string, pos token.Pos)
 		}
 	}
 	return ""
-}
-
-func (s *systemScan) commandFlows() []architectureFlow {
-	var flows []architectureFlow
-	methods := map[string][]flowFunction{}
-	for _, functions := range s.flowFacts {
-		for _, fn := range functions {
-			if fn.receiverType != "" {
-				methods[fn.name] = append(methods[fn.name], fn)
-			}
-		}
-	}
-	counts := map[string]int{}
-	for _, cmd := range s.commands {
-		counts[cmd.dir+":"+cmd.name]++
-	}
-	for _, cmd := range s.commands {
-		var targets []flowFunction
-		for _, candidate := range methods[cmd.method] {
-			if required := s.factories[cmd.factory]; required == "" || required == candidate.receiverType {
-				targets = append(targets, candidate)
-			}
-		}
-		if len(targets) != 1 || counts[cmd.dir+":"+cmd.name] != 1 {
-			continue
-		}
-		target := targets[0]
-		flow := architectureFlow{ID: cmd.dir + ":cli:" + cmd.name, Name: cmd.name, Origin: "inferred", Route: "CLI " + cmd.name, Summary: cmd.summary,
-			Steps: []architectureFlowStep{messageStep("Shell", "CLI", "CLI · "+cmd.name, cmd.source), messageStep("CLI", target.receiverType, target.receiverType+"."+target.name, target.source)}}
-		flow.Steps = append(flow.Steps, target.methodCalls...)
-		file, _ := architectureReference(target.source)
-		flow.Tests = s.relatedTests(path.Dir(file), flow, target.name)
-		flows = append(flows, flow)
-	}
-	return flows
 }
 
 // Track direct receiver calls in source order, with the conditions which

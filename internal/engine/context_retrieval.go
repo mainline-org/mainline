@@ -48,9 +48,12 @@ import (
 // the retrieval scorer. Mode is the only required field; Files /
 // Query supply mode-specific input.
 type ContextRetrievalRequest struct {
-	Mode  string   // "current" | "files" | "query"
-	Files []string // populated for "files" mode (or synthesised for "current")
-	Query string   // populated for "query" mode (or synthesised for "current")
+	// SourceLinks optionally resolves exact, revision-scoped flow decisions
+	// after --current has been expanded. Unrelated text stays in the scorer.
+	SourceLinks func(files []string) []string `json:"-"`
+	Mode        string                        // "current" | "files" | "query"
+	Files       []string                      // populated for "files" mode (or synthesised for "current")
+	Query       string                        // populated for "query" mode (or synthesised for "current")
 
 	// Limit caps the number of intents in the result. Defaults to
 	// ContextRetrievalDefaultLimit when zero.
@@ -169,6 +172,7 @@ type ContextRelevance struct {
 // Final score is the additive fields plus lineage/same_thread boosts,
 // minus status_penalty, rounded to two decimals for output.
 type ContextRelevanceBreakdown struct {
+	SourceLink    float64 `json:"source_link,omitempty"`
 	Changes       float64 `json:"changes,omitempty"`
 	File          float64 `json:"file"`
 	Subsystem     float64 `json:"subsystem"`
@@ -288,6 +292,24 @@ func (s *Service) RetrieveContext(req ContextRetrievalRequest) (*ContextRetrieva
 
 	signalIndex := newContextSignalIndex(view)
 	candidates := candidateSetForRetrieval(s.Store, req.Mode, files, query, qTerms, view, signalIndex)
+	links := map[string]int{}
+	if req.SourceLinks != nil {
+		ids := req.SourceLinks(files)
+		for i, id := range ids {
+			links[id] = len(ids) - i
+		}
+		if len(ids) > 0 && len(candidates) < len(view.Intents) {
+			seen := make(map[string]bool, len(candidates))
+			for _, iv := range candidates {
+				seen[iv.IntentID] = true
+			}
+			for _, iv := range view.Intents {
+				if links[iv.IntentID] > 0 && !seen[iv.IntentID] {
+					candidates = append(candidates, iv)
+				}
+			}
+		}
+	}
 	var queryDebug *ContextQueryDebug
 	if req.Mode == "query" {
 		queryDebug = buildContextQueryDebugFromTerms(query, qTerms, len(candidates))
@@ -316,6 +338,11 @@ func (s *Service) RetrieveContext(req ContextRetrievalRequest) (*ContextRetrieva
 			breakdown.SameThread += 0.15
 			reasons = append(reasons, "same thread")
 		}
+		if links[iv.IntentID] > 0 {
+			breakdown.SourceLink = 1
+			score += breakdown.SourceLink
+			reasons = append(reasons, "linked by source evidence at HEAD")
+		}
 		if req.Mode == "query" && !hasQueryContentSignal(breakdown) {
 			continue
 		}
@@ -333,6 +360,9 @@ func (s *Service) RetrieveContext(req ContextRetrievalRequest) (*ContextRetrieva
 	scored = includeSupersededLineage(scored, view, churn, now, files, query, queryKeywords, branch, includeBreakdown, signalIndex)
 
 	sort.SliceStable(scored, func(i, j int) bool {
+		if a, b := links[scored[i].IntentID], links[scored[j].IntentID]; a != b {
+			return a > b
+		}
 		return scored[i].Relevance.Score > scored[j].Relevance.Score
 	})
 
@@ -952,7 +982,7 @@ func changeKeywords(fp *domain.SemanticFingerprint, keywords []string) []string 
 }
 
 func hasQueryContentSignal(b ContextRelevanceBreakdown) bool {
-	return b.Changes > 0 || b.Title > 0 ||
+	return b.SourceLink > 0 || b.Changes > 0 || b.Title > 0 ||
 		b.Summary > 0 ||
 		b.Decision > 0 ||
 		b.Risk > 0 ||
@@ -1211,6 +1241,7 @@ func optionalRelevanceBreakdown(include bool, in ContextRelevanceBreakdown) *Con
 
 func roundRelevanceBreakdown(in ContextRelevanceBreakdown) ContextRelevanceBreakdown {
 	return ContextRelevanceBreakdown{
+		SourceLink:    round2(in.SourceLink),
 		Changes:       round2(in.Changes),
 		File:          round2(in.File),
 		Subsystem:     round2(in.Subsystem),

@@ -2,7 +2,9 @@ package hub
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/mainline-org/mainline/internal/domain"
@@ -19,6 +21,8 @@ type ChangeEvent struct {
 	Title             string                   `json:"title"`
 	SealedAt          string                   `json:"sealed_at,omitempty"`
 	FlowIDs           []string                 `json:"flow_ids,omitempty"`
+	FlowSources       map[string]string        `json:"flow_sources,omitempty"`
+	Match             string                   `json:"match,omitempty"`
 	InRange           bool                     `json:"in_range"`
 	BehavioralChanges []string                 `json:"behavioral_changes,omitempty"`
 	APIChanges        []domain.APIChange       `json:"api_changes,omitempty"`
@@ -66,28 +70,52 @@ func (f architectureFlow) signature() string {
 	return f.Route
 }
 
-func (f architectureFlow) references(in HubIntent) bool {
+// Match the whole registered command path. A word after the command can be
+// another subcommand. Only accept declared placeholders or options there.
+func (f architectureFlow) cliSignature(signature string) bool {
+	if f.Executable == "" {
+		return false
+	}
+	path := strings.Fields(f.Executable + " " + f.Name)
+	fields := strings.Fields(signature)
+	if len(fields) < len(path) || !slices.Equal(path, fields[:len(path)]) {
+		return false
+	}
+	return len(fields) == len(path) || strings.ContainsAny(fields[len(path)][:1], "-<[")
+}
+
+func (f architectureFlow) linkSource(in HubIntent) string {
 	if f.Intent == in.ID && f.Intent != "" {
-		return true
+		return "team"
 	}
 	for _, api := range in.APIChanges {
-		if f.Route != "" && strings.EqualFold(strings.TrimSpace(api.Signature), f.signature()) {
-			return true
+		if api.Surface == "cli" && f.cliSignature(api.Signature) {
+			return "command"
 		}
-		if api.Surface == "function" && strings.Contains(api.Signature, "."+f.Name+"(") {
-			return true
+		if f.Route != "" && strings.EqualFold(strings.TrimSpace(api.Signature), f.signature()) {
+			return "api"
+		}
+		if api.Surface == "function" {
+			if strings.Contains(api.Signature, "."+f.Name+"(") {
+				return "function"
+			}
+			for _, step := range f.Steps {
+				if step.From == "CLI" && strings.Contains(step.Label, ".") && strings.Contains("."+api.Signature, "."+step.Label+"(") {
+					return "function"
+				}
+			}
 		}
 	}
 	for _, out := range f.Outcomes {
 		for _, code := range codeWord.FindAllString(out.Label, -1) {
 			for _, change := range in.BehavioralChanges {
-				if strings.Contains(change, code) {
-					return true
+				if slices.Contains(codeWord.FindAllString(change, -1), code) {
+					return "error_code"
 				}
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // Reachability is determined once per revision, never by timestamps or by
@@ -162,7 +190,15 @@ func evolution(repo *gitops.Git, snapshot architectureSnapshot, base string, int
 				DataModelChanges: in.DataModelChanges, MigrationNotes: in.MigrationNotes,
 			}
 			for _, flow := range snapshot.Flows {
-				if linkedRules[[2]string{in.ID, flow.ID}] || flow.references(in) {
+				source := flow.linkSource(in)
+				if linkedRules[[2]string{in.ID, flow.ID}] {
+					source = "team"
+				}
+				if source != "" {
+					if event.FlowSources == nil {
+						event.FlowSources = make(map[string]string)
+					}
+					event.FlowSources[flow.ID] = source
 					event.FlowIDs = append(event.FlowIDs, flow.ID)
 				}
 			}
@@ -277,7 +313,7 @@ func buildReport(repo *gitops.Git, ref, base string, view *domain.MainlineView, 
 	if err != nil {
 		return nil, err
 	}
-	report := &architectureView{Snapshot: snapshot, byID: indexByID(intents)}
+	report := &architectureView{Ref: ref, Snapshot: snapshot, byID: indexByID(intents)}
 	sources := []architectureSnapshot{snapshot}
 	explicit := base != ""
 	if !explicit && export {
@@ -311,6 +347,7 @@ func buildReport(repo *gitops.Git, ref, base string, view *domain.MainlineView, 
 			report.BehaviorChanges = compareBehavior(before, snapshot)
 			sources = append(sources, before)
 			baseSHA = before.Commit
+			report.Range = compareRange(repo, baseSHA, snapshot.Commit)
 		}
 	}
 	report.History, err = evolution(repo, snapshot, baseSHA, intents)
@@ -330,11 +367,34 @@ func buildReport(repo *gitops.Git, ref, base string, view *domain.MainlineView, 
 	return report, nil
 }
 
+// Only give the whole range a PR number if it exactly spans the merge.
+func compareRange(repo *gitops.Git, base, tip string) *changeRange {
+	count, err := repo.Run("rev-list", "--count", "--no-merges", base+".."+tip)
+	if err != nil {
+		return nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(count))
+	if err != nil {
+		return nil
+	}
+	r := &changeRange{Base: base[:min(len(base), 12)], Commits: n}
+	if tag, err := repo.Run("describe", "--tags", "--exact-match", base); err == nil {
+		r.Base = strings.TrimSpace(tag)
+	}
+	if meta, err := repo.Run("show", "-s", "--format=%P%n%s", tip); err == nil {
+		line, title, _ := strings.Cut(meta, "\n")
+		if parents := strings.Fields(line); len(parents) == 2 && parents[0] == base {
+			r.PR = gitops.MergePullNumber(title)
+		}
+	}
+	return r
+}
+
 // Keep repeated calls and order significant while ignoring moved line
 // numbers. Bound the longest-common-subsequence table for generated APIs.
 func changedSteps(a, b []architectureFlowStep) ([]architectureFlowStep, []architectureFlowStep) {
 	same := func(x, y architectureFlowStep) bool {
-		return x.Label == y.Label && x.When == y.When && x.From == y.From && x.To == y.To
+		return x.Label == y.Label && x.When == y.When && x.Argument == y.Argument && x.From == y.From && x.To == y.To
 	}
 	for len(a) > 0 && len(b) > 0 && same(a[0], b[0]) {
 		a, b = a[1:], b[1:]

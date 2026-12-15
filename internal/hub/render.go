@@ -43,6 +43,9 @@ var tplIntents string
 //go:embed templates/risks.html
 var tplRisks string
 
+//go:embed templates/workspace.html
+var tplWorkspace string
+
 //go:embed templates/insights.html
 var tplInsights string
 
@@ -60,6 +63,12 @@ var tplDigest string
 
 //go:embed assets/style.css
 var embeddedCSS string
+
+//go:embed assets/workspace.js
+var embeddedWorkspaceJS string
+
+//go:embed assets/workspace.css
+var embeddedWorkspaceCSS string
 
 //go:embed assets/architecture.js
 var embeddedArchitectureJS string
@@ -106,9 +115,14 @@ func renderForLang(dir string, m *HubModel, tpl *template.Template, lang string)
 
 	render := func(rel, name string, ctx pageCtx) error {
 		ctx.Architecture = m.Architecture
+		ctx.CoverageDetail = m.CoverageDetail
+		ctx.TeamHealth = m.TeamHealth
 		ctx.KnownIntents = intentByID
 		if m.Architecture != nil {
 			snapshot := m.Architecture.Snapshot
+			if name == "index" || name == "flow" {
+				ctx.Workspace = m.Architecture.workspace(ctx.Flow)
+			}
 			switch name {
 			case "index":
 				source, graph := snapshot.Overview()
@@ -279,8 +293,22 @@ func otherLang(lang string) string {
 
 func buildTemplates() (*template.Template, error) {
 	funcs := template.FuncMap{
-		"ins":      func(lang, key string) string { return translate(lang, "ins."+key) },
-		"shortDay": func(stamp string) string { day, _, _ := strings.Cut(stamp, "T"); return day },
+		"ws": func(lang, key string) string { return translate(lang, "ws."+key) },
+		"compact": func(s string) string {
+			if r := []rune(s); len(r) > 165 {
+				for i := 163; i >= 85; i-- {
+					if strings.ContainsRune(".。！？!", r[i]) {
+						return string(r[:i+1])
+					}
+				}
+				return string(r[:164]) + "…"
+			}
+			return s
+		},
+		"shortHash": func(s string) string { return s[:min(7, len(s))] },
+		"caseCode":  func(s string) string { return codeWord.FindString(s) },
+		"ins":       func(lang, key string) string { return translate(lang, "ins."+key) },
+		"shortDay":  func(stamp string) string { day, _, _ := strings.Cut(stamp, "T"); return day },
 		"shortText": func(text string) string {
 			r := []rune(text)
 			if len(r) > 290 {
@@ -331,6 +359,7 @@ func buildTemplates() (*template.Template, error) {
 		},
 		"sysLabel": systemArchitectureLabel,
 		"add":      func(a, b int) int { return a + b },
+		"sub":      func(a, b int) int { return a - b },
 		"archName": func(graph architectureGraph, id string) string {
 			for _, node := range graph.Nodes {
 				if node.ID == id {
@@ -355,7 +384,7 @@ func buildTemplates() (*template.Template, error) {
 		"tHealth":        translateHealthLabel,
 	}
 	tpl := template.New("hub").Funcs(funcs)
-	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest, tplArchitecture, tplInsights} {
+	for _, src := range []string{tplBase, tplIndex, tplOpen, tplIntents, tplIntent, tplFile, tplFiles, tplReview, tplActor, tplRisks, tplGraph, tplCoverage, tplDigest, tplArchitecture, tplInsights, tplWorkspace} {
 		var err error
 		tpl, err = tpl.Parse(src)
 		if err != nil {
@@ -394,6 +423,7 @@ func componentNames(graph architectureGraph) map[string]string {
 }
 
 type pageCtx struct {
+	Workspace            *flowWorkspace
 	Flow                 *architectureFlow
 	ComponentID          string
 	SystemDiagram        architectureDiagram

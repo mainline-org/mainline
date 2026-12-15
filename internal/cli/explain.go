@@ -21,7 +21,7 @@ func readArchitectureRepo() (*gitops.Git, error) {
 }
 
 func newExplainCommand() *cobra.Command {
-	var ref string
+	var ref, scenario string
 	var limit int
 	var full bool
 	cmd := &cobra.Command{
@@ -51,6 +51,13 @@ func newExplainCommand() *cobra.Command {
 					"run mainline architecture flows or specify another revision with --ref"))
 				return
 			}
+			if scenario != "" {
+				result.Selected = result.Scenario(scenario)
+				if result.Selected == nil {
+					outputError(domain.NewError(domain.ErrInvalidInput, "select one flow and a scenario listed by mainline explain <flow> --json"))
+					return
+				}
+			}
 			if jsonOutput {
 				outputJSON(result)
 				return
@@ -70,7 +77,11 @@ func newExplainCommand() *cobra.Command {
 			}
 			writeBehavior(out, result)
 			for _, r := range result.Decisions {
-				fmt.Fprintf(out, "\nRecorded decision · %s [%s]\n", displayArchitectureText(r.ID), displayArchitectureText(r.Status))
+				kind := "Recorded decision"
+				if r.Match == "file" || r.Match == "keyword" {
+					kind = "Related record"
+				}
+				fmt.Fprintf(out, "\n%s · %s [%s] · %s\n", kind, displayArchitectureText(r.ID), displayArchitectureText(r.Status), displayArchitectureText(r.Match))
 				for _, d := range r.Decisions {
 					fmt.Fprintf(out, "  %s → %s\n", displayArchitectureText(d.Point), displayArchitectureText(d.Chose))
 					if d.Rationale != "" {
@@ -98,6 +109,7 @@ func newExplainCommand() *cobra.Command {
 	cmd.Flags().StringVar(&ref, "ref", "HEAD", "Git snapshot to inspect")
 	cmd.Flags().IntVar(&limit, "limit", 3, "Maximum related decisions and source symbols")
 	cmd.Flags().BoolVar(&full, "full", false, "Show the full source sequence and decision details")
+	cmd.Flags().StringVar(&scenario, "scenario", "", "Project a checked condition (changed, no-change, disabled, without-repeat)")
 	return cmd
 }
 
@@ -114,12 +126,39 @@ func writeBehavior(out io.Writer, result hub.Explanation) {
 				fmt.Fprintln(out, "    if "+safe(outcome.When))
 			}
 		}
+		if flow.Branches {
+			fmt.Fprintln(out, "  Handler call sites · alternatives, not a sequence")
+		} else if flow.Partial {
+			fmt.Fprintln(out, "  Entry and handler only · subsequent behavior unresolved")
+		}
+		if p := result.Selected; p != nil {
+			fmt.Fprintf(out, "  Static projection · %s · %s × %d\n", safe(p.Condition), safe(p.Operation), p.Calls)
+			if p.WouldBreak {
+				fmt.Fprintf(out, "  Removing this call would violate %s · the selected code is unchanged\n", safe(p.Rule))
+			}
+		} else if len(flow.Scenarios) > 0 {
+			var ids []string
+			for _, p := range flow.Scenarios {
+				ids = append(ids, p.ID)
+			}
+			fmt.Fprintf(out, "  Static projection · --scenario %s\n", strings.Join(ids, " | "))
+		}
 		for i, step := range flow.Steps {
 			when := ""
 			if step.When != "" {
 				when = "  if " + safe(step.When)
 			}
-			fmt.Fprintf(out, "  %d. %s%s · %s\n", i+1, safe(step.Label), when, safe(strings.Join(step.Evidence, ", ")))
+			prefix := fmt.Sprintf("%d.", i+1)
+			if flow.Branches {
+				prefix = "·"
+			}
+			if step.Argument != "" {
+				prefix = safe(step.Argument) + " →"
+			}
+			if p := result.Selected; p != nil && p.Skips(step) {
+				prefix += " [skip]"
+			}
+			fmt.Fprintf(out, "  %s %s%s · %s\n", prefix, safe(step.Label), when, safe(strings.Join(step.Evidence, ", ")))
 		}
 		if len(flow.Tests) > 0 {
 			fmt.Fprintln(out, "  Related tests (not execution results)")

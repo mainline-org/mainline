@@ -55,6 +55,29 @@ func (v *architectureView) FlowDecision(id string, in HubIntent) *HubDecision {
 	return matchingDecision(in.Decisions, terms)
 }
 
+func (v *architectureView) DeltaFlow(d behaviorDelta) *architectureFlow {
+	if d.Kind == "flow" {
+		return v.flow(d.ID)
+	}
+	if d.Kind == "rule" {
+		for _, r := range v.Snapshot.Rules {
+			if r.ID == d.ID {
+				return v.flow(r.Flow)
+			}
+		}
+	}
+	return nil
+}
+
+func (v *architectureView) StructuralChange() bool {
+	for _, diff := range v.Diff {
+		if len(diff.Added)+len(diff.Removed)+len(diff.Updated) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *architectureView) FlowDelta(id string) *behaviorDelta {
 	for i := range v.BehaviorChanges {
 		if d := &v.BehaviorChanges[i]; d.Kind == "flow" && d.ID == id {
@@ -78,6 +101,9 @@ func (f architectureFlow) Signature() string { return f.signature() }
 // Order lanes by first occurrence. Partial or very wide sequences stay
 // readable as text without inventing missing participants.
 func (f architectureFlow) Lanes() []string {
+	if f.Branches {
+		return nil
+	}
 	var names []string
 	for _, step := range f.Steps {
 		if step.From == "" || step.To == "" {
@@ -152,16 +178,56 @@ func architectureSearch(view *architectureView) []searchEntry {
 	var out []searchEntry
 	sn := view.Snapshot
 	for _, f := range sn.Flows {
-		parts := []string{f.ID, f.Summary, f.Route, f.signature(), f.Intent}
+		parts := []string{f.ID, f.Summary, f.Route, f.Intent}
+		aliases := []string{f.ID, f.signature()}
+		targets := map[string]string{}
+		for _, r := range view.FlowRules(f.ID) {
+			aliases = append(aliases, r.ID)
+		}
+		for i, out := range f.Outcomes {
+			for _, word := range codeWord.FindAllString(out.Label, -1) {
+				key := strings.ToLower(word)
+				if _, exists := targets[key]; exists {
+					// A shared code can describe distinct outcomes.
+					targets[key] = ""
+				} else {
+					targets[key] = fmt.Sprintf("case-%d", i)
+				}
+			}
+		}
+		if f.Branches {
+			for i, step := range f.Steps {
+				if step.Argument == "" {
+					continue
+				}
+				key := f.Name + " " + step.Argument
+				aliases = append(aliases, key, f.Executable+" "+key)
+				for _, term := range []string{key, f.Executable + " " + key, step.Label} {
+					targets[strings.ToLower(term)] = fmt.Sprintf("step-%d", i)
+				}
+			}
+		}
+		if f.Executable != "" {
+			aliases = append(aliases, f.Executable+" "+f.Name)
+		}
+		for _, event := range view.ForFlow(f.ID) {
+			parts = append(parts, event.ID)
+		}
 		for _, list := range [][]architectureFlowStep{f.Steps, f.Outcomes} {
 			for _, s := range list {
-				parts = append(parts, s.Label, s.When, s.From, s.To, strings.Join(s.Evidence, " "))
+				parts = append(parts, s.When, s.From, s.To)
+				aliases = append(aliases, s.Label)
+				for _, ref := range s.Evidence {
+					file, _ := architectureReference(ref)
+					aliases = append(aliases, ref, file)
+				}
+				aliases = append(aliases, codeWord.FindAllString(s.Label, -1)...)
 			}
 		}
 		for _, t := range f.Tests {
-			parts = append(parts, t.Name, t.Evidence)
+			aliases = append(aliases, t.Name, t.Evidence)
 		}
-		out = append(out, searchEntry{Type: "flow", Title: f.Name, Text: strings.Join(parts, " "), URL: flowURL(f.ID)})
+		out = append(out, searchEntry{Type: "flow", Title: f.Name, Text: strings.Join(parts, " "), Aliases: aliases, Targets: targets, URL: flowURL(f.ID)})
 	}
 	for _, r := range sn.Rules {
 		out = append(out, searchEntry{Type: "rule", Title: r.Name, Text: strings.Join([]string{r.ID, r.When, r.Why, r.Intent}, " "), URL: "behavior.html#" + architectureAnchor("rule", r.ID)})

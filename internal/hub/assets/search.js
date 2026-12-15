@@ -47,8 +47,8 @@
 
   var zh = document.documentElement.lang === 'zh';
   var labels = zh
-    ? { flow: '流程', symbol: '函数', state: '状态', component: '组件', rule: '规则', intent: '决策记录', source: '所选版本', file: '文件历史', constraint: '约束', external: '外部贡献' }
-    : { flow: 'Flow', symbol: 'Symbol', state: 'State', component: 'Component', rule: 'Rule', intent: 'Intent', source: 'Source', file: 'File history', constraint: 'Guard', external: 'Contribution' };
+    ? { pull: 'PR', flow: '流程', symbol: '函数', state: '状态', component: '组件', rule: '规则', intent: '决策记录', source: '所选版本', file: '文件历史', constraint: '约束', external: '外部贡献' }
+    : { pull: 'PR', flow: 'Flow', symbol: 'Symbol', state: 'State', component: 'Component', rule: 'Rule', intent: 'Intent', source: 'Source', file: 'File history', constraint: 'Guard', external: 'Contribution' };
   function search(q, entries) {
     var query = q.toLowerCase().trim();
     var terms = query.split(/\s+/).filter(Boolean);
@@ -58,13 +58,17 @@
       var e = entries[i];
       var title = e.title.toLowerCase();
       var text = e.text.toLowerCase();
-      var haystack = title + ' ' + text;
+      var aliases = (e.aliases || []).map(function(x) {return x.toLowerCase();});
+      var haystack = title + ' ' + text + ' ' + aliases.join(' ');
       if (!terms.every(function(word) { return haystack.indexOf(word) !== -1; })) continue;
       var score = title === query ? 100 : title.startsWith(query) ? 70 : title.includes(query) ? 50 : text === query ? 45 : 0;
+      if (aliases.indexOf(query) >= 0) score += 110;
       if (e.type === 'flow') score += 15;
+      if (e.type === 'pull') score += 18;
       if (e.type === 'intent') score += 8;
       if (e.type === 'rule') score += 12;
-      scored.push({entry: e, score: score});
+      var target = e.targets && Object.hasOwn(e.targets,query) && e.targets[query];
+      scored.push({entry: e, score: score, target: target});
     }
     scored.sort(function(a,b){return b.score-a.score;});
     return scored.slice(0,20);
@@ -86,7 +90,7 @@
       var e = match.entry;
       var a = document.createElement('a');
       a.className = 'search-hit';
-      a.href = (document.body.dataset.languageRoot || '') + e.url;
+      a.href = (document.body.dataset.languageRoot || '') + e.url + (match.target ? '#' + match.target : '');
       var kind = document.createElement('span');
       kind.textContent = labels[e.type] || e.type;
       var title = document.createElement('span');

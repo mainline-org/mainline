@@ -15,6 +15,7 @@ type symbolRef struct {
 
 type decisionRecord struct {
 	ID        string        `json:"id"`
+	Match     string        `json:"match,omitempty"`
 	Status    string        `json:"status"`
 	Why       string        `json:"why"`
 	Decisions []HubDecision `json:"decisions"`
@@ -24,6 +25,7 @@ type decisionRecord struct {
 // human constraints distinct even when they refer to the very same symbol.
 type Explanation struct {
 	Query      string              `json:"query"`
+	Selected   *flowScenario       `json:"selected_scenario,omitempty"`
 	Commit     string              `json:"commit"`
 	Components []architectureNode  `json:"components,omitempty"`
 	Symbols    []symbolRef         `json:"symbols,omitempty"`
@@ -129,8 +131,12 @@ func matchesRef(q, ref string) bool {
 	return q == ref || file == q
 }
 
+func (f architectureFlow) entryMatches(q string) bool {
+	return strings.EqualFold(f.ID, q) || strings.EqualFold(f.Name, q) || strings.EqualFold(f.signature(), q) || f.cliSignature(q)
+}
+
 func (f architectureFlow) matches(q string) bool {
-	if strings.EqualFold(f.ID, q) || strings.EqualFold(f.Name, q) || strings.EqualFold(f.signature(), q) || strings.Contains(f.Route, "path="+q+" ") || strings.HasSuffix(f.Route, "path="+q) {
+	if f.entryMatches(q) || strings.Contains(f.Route, "path="+q+" ") || strings.HasSuffix(f.Route, "path="+q) {
 		return true
 	}
 	for _, test := range f.Tests {
@@ -140,7 +146,7 @@ func (f architectureFlow) matches(q string) bool {
 	}
 	for _, steps := range [][]architectureFlowStep{f.Steps, f.Outcomes} {
 		for _, step := range steps {
-			if strings.EqualFold(step.Label, q) {
+			if strings.EqualFold(step.Label, q) || (step.Argument != "" && (q == f.Name+" "+step.Argument || q == f.Executable+" "+f.Name+" "+step.Argument)) {
 				return true
 			}
 			for _, ref := range step.Evidence {
@@ -221,13 +227,13 @@ func (v *architectureView) Explain(query string, limit int) Explanation {
 	}
 	exactFlow := false
 	for _, flow := range s.Flows {
-		if strings.EqualFold(flow.Name, q) || strings.EqualFold(flow.ID, q) {
+		if flow.entryMatches(q) {
 			exactFlow = true
 			break
 		}
 	}
 	for _, flow := range s.Flows {
-		if exactFlow && !strings.EqualFold(flow.Name, q) && !strings.EqualFold(flow.ID, q) {
+		if exactFlow && !flow.entryMatches(q) {
 			continue
 		}
 		match := flow.matches(q) || flowIDs[flow.ID]
@@ -293,23 +299,37 @@ func (v *architectureView) Explain(query string, limit int) Explanation {
 		if codeQuery {
 			// An older change to this endpoint may predate the error entirely.
 			if slices.Contains(codeWord.FindAllString(strings.ToUpper(in.searchText()), -1), code) {
+				event.Match = "error_code"
 				direct = append(direct, event)
 			}
 			continue
 		}
 		if pinned[event.ID] || event.ID == q {
+			event.Match = "team"
+			if event.ID == q {
+				event.Match = "intent"
+			}
 			direct = append(direct, event)
 			continue
 		}
-		match := false
 		for _, id := range event.FlowIDs {
-			match = match || flowIDs[id]
+			if flowIDs[id] {
+				event.Match = event.FlowSources[id]
+				if event.Match == "" {
+					event.Match = "flow"
+				}
+				break
+			}
 		}
-		if match {
+		if event.Match != "" {
 			related = append(related, event)
 			continue
 		}
 		if !exactFlow && (containsArchitectureFile(in.FilesTouched, filename) || strings.Contains(strings.ToLower(in.searchText()), strings.ToLower(q))) {
+			event.Match = "keyword"
+			if containsArchitectureFile(in.FilesTouched, filename) {
+				event.Match = "file"
+			}
 			other = append(other, event)
 		}
 	}
@@ -321,7 +341,7 @@ func (v *architectureView) Explain(query string, limit int) Explanation {
 			result.History = append(result.History, event)
 			in := v.byID[event.ID]
 			if in.Why != "" || len(in.Decisions) > 0 {
-				result.Decisions = append(result.Decisions, decisionRecord{in.ID, in.Status, in.Why, in.Decisions})
+				result.Decisions = append(result.Decisions, decisionRecord{ID: in.ID, Match: event.Match, Status: in.Status, Why: in.Why, Decisions: in.Decisions})
 			}
 		}
 	}

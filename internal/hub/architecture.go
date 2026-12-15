@@ -18,16 +18,17 @@ import (
 const designPath = ".mainline/architecture.json"
 
 type architectureNode struct {
-	Kind        string   `json:"kind,omitempty"`
-	Group       string   `json:"group,omitempty"`
-	Evidence    []string `json:"evidence,omitempty"`
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Paths       []string `json:"paths,omitempty"`
-	Files       []string `json:"files,omitempty"`
-	Intent      string   `json:"intent,omitempty"`
-	Direct      bool     `json:"direct,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	Group       string            `json:"group,omitempty"`
+	Evidence    []string          `json:"evidence,omitempty"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Paths       []string          `json:"paths,omitempty"`
+	Files       []string          `json:"files,omitempty"`
+	Intent      string            `json:"intent,omitempty"`
+	Direct      bool              `json:"direct,omitempty"`
 }
 
 type architectureEdge struct {
@@ -46,6 +47,7 @@ type architectureGraph struct {
 }
 
 type architectureSnapshot struct {
+	sharedReads    []designRead
 	symbols        []symbolRef
 	Rules          []behaviorRule `json:"rules,omitempty"`
 	tracked        map[string]string
@@ -100,7 +102,15 @@ func relationshipChanges(before, after architectureGraph) []architectureRelation
 	return changes
 }
 
+type changeRange struct {
+	Base    string `json:"base"`
+	PR      int    `json:"pr,omitempty"`
+	Commits int    `json:"commits"`
+}
+
 type architectureView struct {
+	Ref             string                             `json:"ref,omitempty"`
+	Range           *changeRange                       `json:"range,omitempty"`
 	Repository      string                             `json:"-"`
 	History         []ChangeEvent                      `json:"history,omitempty"`
 	BehaviorChanges []behaviorDelta                    `json:"behavior_changes,omitempty"`
@@ -163,9 +173,10 @@ func loadArchitecture(git *gitops.Git, ref string) (architectureSnapshot, error)
 	if err != nil {
 		return snapshot, err
 	}
+	snapshot.Flows = system.flows()
+	system.goSystem(snapshot.Flows)
 	snapshot.System = system.graph()
 	snapshot.symbols = system.symbols()
-	snapshot.Flows = system.flows()
 	snapshot.States = system.stateMachines(snapshot.Flows...)
 	if err := snapshot.applyDesign(doc, system, files); err != nil {
 		return snapshot, fmt.Errorf("%s at %s: %w", designPath, snapshot.Commit, err)
@@ -231,6 +242,7 @@ func scanArchitecture(files map[string]string, read func(string) ([]byte, error)
 				}
 				if !strings.HasSuffix(filename, "_test.go") {
 					packages[path.Join(module, relative)] = componentForFile(filename)
+					system.packageDirs[path.Join(module, relative)] = dir
 				}
 				goFiles = append(goFiles, filename)
 				break
@@ -475,10 +487,63 @@ func componentsMatchingPaths(graph architectureGraph, files []string) map[string
 
 // ArchitectureContext is the compact architecture projection for context.
 type ArchitectureContext struct {
+	Decisions  []decisionLink                 `json:"decisions,omitempty"`
 	Flows      []ArchitectureComponentContext `json:"flows,omitempty"`
 	Rules      []string                       `json:"related_rule_ids,omitempty"`
 	Commit     string                         `json:"commit"`
 	Components []ArchitectureComponentContext `json:"components"`
+}
+
+type decisionLink struct {
+	ID     string `json:"id"`
+	Match  string `json:"match"`
+	Status string `json:"status"`
+}
+
+func (c *ArchitectureContext) IntentIDs() []string {
+	if c == nil {
+		return nil
+	}
+	var ids []string
+	for _, link := range c.Decisions {
+		ids = append(ids, link.ID)
+	}
+	return ids
+}
+
+// SourceContext uses the same reachable history and evidence ranking as
+// explain. Incidental file edits and keyword hits stay in normal retrieval.
+func (v *architectureView) SourceContext(query string, files []string) *ArchitectureContext {
+	var context *ArchitectureContext
+	if query != "" {
+		context = v.Snapshot.QueryContext(query)
+	} else {
+		context = v.Snapshot.FileContext(files)
+	}
+	if context == nil {
+		return nil
+	}
+	terms := []string{query}
+	if query == "" {
+		terms = nil
+		for _, f := range context.Flows {
+			terms = append(terms, f.ID)
+		}
+	}
+	seen := map[string]bool{}
+	for _, term := range terms {
+		for _, event := range v.Explain(term, 8).History {
+			if event.Match == "file" || event.Match == "keyword" || seen[event.ID] {
+				continue
+			}
+			seen[event.ID] = true
+			context.Decisions = append(context.Decisions, decisionLink{ID: event.ID, Match: event.Match, Status: event.Status})
+			if len(context.Decisions) == 8 {
+				return context
+			}
+		}
+	}
+	return context
 }
 
 // ArchitectureComponentContext provides one source pointer and a drill-down ID.
@@ -495,7 +560,23 @@ func (s architectureSnapshot) QueryContext(query string) *ArchitectureContext {
 	if query == "" || s.ignoredPaths[query] {
 		return nil
 	}
-	return s.sourceContext(nil, []string{query})
+	terms := []string{query}
+	for _, rule := range s.Rules {
+		if rule.Flow != "" && (strings.EqualFold(rule.ID, query) || strings.EqualFold(rule.Name, query)) {
+			terms = append(terms, rule.Flow)
+		}
+	}
+	for _, f := range s.Flows {
+		if f.entryMatches(query) {
+			return s.sourceContext(nil, []string{f.ID})
+		}
+	}
+	for _, sym := range s.symbols {
+		if strings.EqualFold(sym.Name, query) || strings.HasSuffix(strings.ToLower(sym.Name), "."+strings.ToLower(query)) {
+			terms = append(terms, sym.Evidence)
+		}
+	}
+	return s.sourceContext(nil, terms)
 }
 
 func (s architectureSnapshot) FileContext(files []string) *ArchitectureContext {

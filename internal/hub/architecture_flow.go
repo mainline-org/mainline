@@ -11,6 +11,10 @@ import (
 
 type architectureFlow struct {
 	pendingType string
+	Scenarios   []flowScenario         `json:"scenarios,omitempty"`
+	Executable  string                 `json:"executable,omitempty"`
+	Branches    bool                   `json:"branches,omitempty"`
+	Partial     bool                   `json:"partial,omitempty"`
 	ID          string                 `json:"id"`
 	Name        string                 `json:"name"`
 	Route       string                 `json:"route"`
@@ -26,6 +30,7 @@ type architectureFlow struct {
 
 type architectureFlowStep struct {
 	Label    string   `json:"label"`
+	Argument string   `json:"argument,omitempty"`
 	From     string   `json:"from,omitempty"`
 	To       string   `json:"to,omitempty"`
 	When     string   `json:"when,omitempty"`

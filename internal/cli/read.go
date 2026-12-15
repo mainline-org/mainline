@@ -212,20 +212,26 @@ mode flags above.`,
 		}
 
 		if req != nil {
+			var architecture *hub.ArchitectureContext
+			req.SourceLinks = func(files []string) []string {
+				var query string
+				if req.Mode == "query" {
+					query = strings.TrimSpace(req.Query)
+					if len(strings.Fields(query)) > 5 || len(query) > 256 {
+						return nil
+					}
+				} else if len(files) == 0 {
+					return nil
+				}
+				if report, err := hub.ReadReport(svc.Git, "HEAD", ""); err == nil {
+					architecture = report.SourceContext(query, files)
+				}
+				return architecture.IntentIDs()
+			}
 			result, err := svc.RetrieveContext(*req)
 			if err != nil {
 				outputError(err)
 				return
-			}
-			var architecture *hub.ArchitectureContext
-			if req.Mode == "query" && !strings.ContainsAny(strings.TrimSpace(req.Query), " \t\n") {
-				if snapshot, err := hub.ReadArchitecture(svc.Git, "HEAD"); err == nil {
-					architecture = snapshot.QueryContext(req.Query)
-				}
-			} else if len(result.Query.Files) != 0 {
-				if snapshot, err := hub.ReadArchitecture(svc.Git, "HEAD"); err == nil {
-					architecture = snapshot.FileContext(result.Query.Files)
-				}
 			}
 			if jsonOutput {
 				outputJSON(struct {
@@ -243,10 +249,12 @@ mode flags above.`,
 				for _, flow := range architecture.Flows {
 					fmt.Printf("  Flow: %s · %s · mainline explain %s\n", displayArchitectureText(flow.Name), displayArchitectureText(flow.Evidence), displayArchitectureText(flow.ID))
 				}
+				for _, d := range architecture.Decisions {
+					fmt.Printf("  Decision (%s, %s) · mainline show %s\n", displayArchitectureText(d.Match), displayArchitectureText(d.Status), displayArchitectureText(d.ID))
+				}
 				if len(architecture.Rules) > 0 {
 					fmt.Println("  Related rules (verify source): " + displayArchitectureText(strings.Join(architecture.Rules, ", ")))
 				}
-
 			}
 			return
 		}

@@ -1,0 +1,222 @@
+{{define "workspace"}}
+{{$w := .Workspace}}{{$f := $w.Flow}}{{$sha := .Architecture.Snapshot.Commit}}{{$lang := .Lang}}{{$guide := $w.Guide .Lang}}{{$base := .LangRoot}}
+<section class="workspace" data-workspace aria-label="{{ws .Lang "systems"}}">
+  <header class="desk-head">
+    <div class="desk-title">
+      <details class="flow-picker" data-popover>
+        <summary aria-label="{{ws .Lang "choose"}} · {{$f.Name}}"><span aria-hidden="true">{{if $f.Executable}}&gt;_{{else}}↳{{end}}</span> <strong>{{$f.Name}}</strong> <span aria-hidden="true">⌄</span></summary>
+        <nav>
+          <a href="{{$base}}flows.html">{{t .Lang "ins.all"}} · {{len .Architecture.Snapshot.Flows}} →</a>
+          {{range .Architecture.Snapshot.Flows}}<a href="{{$base}}{{flowURL .ID}}" {{if eq .ID $f.ID}}aria-current="page"{{end}}><strong>{{.Name}}</strong><small>{{.Signature}}</small></a>{{end}}
+        </nav>
+      </details>
+      {{if $w.Rule}}<a class="state-tag state-{{$w.Rule.Status}}" href="{{$base}}behavior.html#{{archAnchor "rule" $w.Rule.ID}}">{{if eq $w.Rule.Status "matched"}}✓ {{ws .Lang "rules"}}{{else}}{{ws .Lang $w.Rule.Status}}{{end}}</a>
+      {{else}}<span class="state-tag">{{ins .Lang $f.Origin}}</span>{{end}}
+      {{with .Architecture.FlowDelta $f.ID}}<a class="delta-link" href="{{$base}}evolution.html#{{.Anchor}}">{{.Mark}} {{ins $lang .Status}}</a>{{end}}
+    </div>
+    {{if $w.Map.Nodes}}<div class="mode-pick" role="group" aria-label="{{ws .Lang "switch"}}" hidden>
+      <button type="button" data-mode="map" aria-controls="focus-map" aria-pressed="true"><svg viewBox="0 0 24 24" class="mini" aria-hidden="true"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 7v5H5v4M12 12h7v4"/></svg>{{ws .Lang "map"}}</button>
+      <button type="button" data-mode="order" aria-controls="focus-order" aria-pressed="false"><svg viewBox="0 0 24 24" class="mini" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h1m-1 7h1m-1 7h1"/></svg>{{if $f.Branches}}{{ws .Lang "branches"}}{{else}}{{ws .Lang "order"}}{{end}}</button>
+    </div>{{end}}
+  </header>
+  <div class="desk-grid">
+    <div class="desk-card canvas">
+      {{with $w.Map.Nodes}}
+      <section id="focus-map">
+        <div class="strip-head"><h2>{{ws $lang "mapTitle"}}</h2>
+          {{if $w.Map.Mixed}}<span class="map-key system">{{ins $lang "inferred"}}</span>{{end}}<span class="map-key {{$w.Map.Source}}">{{if eq $w.Map.Source "design"}}{{ins $lang "team"}}{{else}}{{ins $lang "inferred"}}{{end}}</span>
+        </div>
+        <div class="map-board {{$w.Map.Source}}">
+        {{range $i,$n:=.}}
+          <a class="map-node cell-{{.Slot}} {{if .Selected}}is-center{{end}}" href="{{$base}}architecture.html#{{archAnchor $w.Map.Source .ID}}" data-inspect="node-{{$i}}" aria-controls="evidence">
+            <span class="node-name">{{.LocalName $lang}}</span>
+            <small>{{if and .Selected (gt (len $f.Steps) 1) $f.Executable}}{{(index $f.Steps 1).Label}}{{else if .Kind}}{{sysLabel $lang .Kind}}{{else}}{{.ID}}{{end}}</small>
+          </a>
+        {{end}}
+        {{range $i,$e:=$w.Map.Edges}}
+          <a class="map-edge {{if .Inferred}}system{{end}} join-{{.Position}} to-{{.Direction}}" aria-label="{{.FromNode.LocalName $lang}} → {{.ToNode.LocalName $lang}} · {{sysLabel $lang .Label}}" title="{{sysLabel $lang .Label}}" href="{{if .Inferred}}{{$base}}architecture.html#{{archAnchor "design" .From}}{{else}}{{$base}}architecture.html#{{if eq $w.Map.Source "design"}}{{designEdgeAnchor .Edge}}{{else}}{{edgeAnchor .Edge}}{{end}}{{end}}" data-inspect="edge-{{$i}}" aria-controls="evidence">
+            <span class="wire"></span><span class="wire-label">{{sysLabel $lang .Caption}}</span>
+            <span class="from-node">{{.FromNode.LocalName $lang}}</span><span class="to-node">→ {{.ToNode.LocalName $lang}}</span>
+          </a>
+        {{end}}
+        </div>
+      </section>
+      {{end}}
+      <section id="focus-order">
+        <div class="strip-head"><h2>{{if $f.Branches}}{{ws $lang "branchesTitle"}}{{else}}{{ws $lang "sequence"}}{{end}}</h2><span class="state-tag">{{if $f.Partial}}{{ws $lang "partial"}}{{else}}{{ws $lang "static"}}{{end}}</span></div>
+        <div class="ordered-steps">
+          {{range $i,$s:=$w.Steps}}
+          <a href="{{$base}}{{flowURL $f.ID}}#{{$w.StepAnchor .}}" data-inspect="step-{{$i}}" class="order-row" {{with .Evidence}}data-site="{{index . 0}}"{{end}}>
+            <span class="position">{{if $f.Branches}}↳{{else}}{{add $i 1}}{{end}}</span>
+            <span><strong>{{with .Argument}}{{.}} → {{end}}{{$w.StepLabel $lang $i}}</strong>{{with .Evidence}}<code>{{index . 0}}</code>{{end}}</span>
+            <span class="step-state">{{if .When}}{{if .Argument}}{{.Argument}}{{else}}{{ws $lang "scenario"}}{{end}}{{else}}{{.To}}{{end}}</span><span class="skipped">{{ws $lang "skip"}}</span>
+          </a>
+          {{end}}
+        </div>
+      </section>
+      {{if $f.Scenarios}}
+      <div class="simulation">
+        <label><span>{{ws .Lang "scenario"}}</span>
+        <select data-simulation aria-label="{{ws .Lang "scenario"}}" disabled>
+          {{range $f.Scenarios}}<option value="{{.ID}}" data-skips="{{join .Skipped "\n"}}" data-calls="{{.Calls}}" data-condition="{{.Condition}}">{{ws $lang .ID}}</option>{{end}}
+        </select></label>
+        <div class="call-strip">
+          {{range $i,$s:=$w.Steps}}{{if gt $i 0}}<a href="{{$base}}{{flowURL $f.ID}}#{{$w.StepAnchor .}}" data-inspect="step-{{$i}}" data-site="{{index .Evidence 0}}"><span>{{$i}}</span> {{.Label}}<em class="skipped">{{ws $lang "skip"}}</em></a>{{end}}{{end}}
+          <output aria-live="polite" data-result>{{(index $f.Scenarios 0).Operation}} × <b>{{(index $f.Scenarios 0).Calls}}</b></output>
+        </div>
+        <small>{{ws .Lang "staticHint"}} · <span data-condition>{{(index $f.Scenarios 0).Condition}}</span></small>
+      </div>
+      {{else if $f.Outcomes}}
+      <div class="outcome-pick"><span>{{ws $lang "cases"}}</span>
+        {{range $i,$s:=$f.Outcomes}}<a href="{{$base}}{{flowURL $f.ID}}#business-{{$i}}" data-inspect="case-{{$i}}">{{stepKind .Label}} {{if caseCode .Label}}{{caseCode .Label}}{{else if not (stepKind .Label)}}{{compact .Label}}{{end}}</a>{{end}}
+      </div>
+      {{else if and $f.Branches $w.Map.Nodes}}
+      <div class="outcome-pick"><span>{{ws $lang "branches"}}</span>{{range $i,$s:=$w.Steps}}{{if gt $i 0}}<a href="{{$base}}{{flowURL $f.ID}}#{{$w.StepAnchor .}}" data-inspect="step-{{$i}}">{{if .Argument}}{{.Argument}}{{else}}{{.Label}}{{end}}</a>{{end}}{{end}}</div>
+      {{end}}
+      <div class="board-tail"><a href="{{$base}}architecture.html">{{ws $lang "fullMap"}} →</a>
+      {{if $w.Map.More}}<span>+ {{$w.Map.More}} {{ws $lang "relatedLinks"}}</span>{{else}}<a href="{{$base}}flows.html">{{t $lang "ins.all"}} · {{len .Architecture.Snapshot.Flows}}</a>{{end}}</div>
+    </div>
+    <aside class="desk-card inspector" id="evidence" aria-label="{{ws .Lang "proof"}}" tabindex="-1">
+      <div data-summary>
+        <div class="proof-kicker">{{if $w.Record}}{{ws $lang "decision"}}{{else}}{{ws $lang "code"}}{{end}}</div>
+        <h1>{{if $f.Scenarios}}<span data-question="changed">{{if $guide.Question}}{{$guide.Question}}{{else}}{{$f.Name}} · {{ws $lang "repeatWhy"}}{{end}}</span><span data-question="no-change disabled" hidden>{{ws $lang "once"}}</span><span data-question="without-repeat" hidden>{{ws $lang "without-repeat"}}</span>{{else if $w.Rule}}{{$w.Rule.Name}}{{else if $f.Executable}}{{$f.Signature}}{{else}}{{$f.Name}}{{end}}</h1>
+        {{if and (not $f.Executable) $f.Route}}<code class="route">{{$f.Signature}}</code>{{end}}
+        {{if $guide.Changed}}<p data-question="changed">{{$guide.Changed}}</p><p data-question="no-change" hidden>{{$guide.Unchanged}}</p><p data-question="disabled" hidden>{{$guide.Disabled}}</p><p data-question="without-repeat" hidden>{{$guide.WithoutRepeat}}</p>{{else}}<p>{{if $w.Rule}}{{$w.Rule.Why}}{{else if $f.Summary}}{{compact $f.Summary}}{{else}}{{$f.Name}}{{end}}</p>{{end}}
+        {{if $f.Scenarios}}<p data-alert hidden>{{ws $lang "repeatRisk"}}</p>{{end}}
+      </div>
+      <div data-selection hidden aria-live="polite"></div>
+      <button type="button" data-clear hidden>← {{ws $lang "back"}}</button>
+      <div class="proof-pick" hidden role="group" aria-label="{{ws .Lang "proof"}}">
+        <button data-tab="why" aria-controls="proof-why" type="button">{{ws $lang "why"}}</button>
+        <button data-tab="source" aria-controls="proof-source" type="button">{{ws $lang "source"}}</button>
+        <button data-tab="tests" aria-controls="proof-tests" type="button">{{ws $lang "related"}} <small>{{len $w.Tests}}</small></button>
+      </div>
+      <section id="proof-why">
+        {{with $w.Record}}
+        <small data-flow-note hidden>{{ws $lang "flowDecision"}}</small>
+        <div class="record-head"><a href="{{$base}}intents/{{.ID}}.html"><code>{{.ID}}</code></a><span class="state-tag state-{{.Status}}">{{ws $lang .Status}}</span>{{with $w.Match}}<small>{{ws $lang .}}</small>{{end}}</div>
+        {{if $w.Decision}}<p>{{compact $w.Decision.Rationale}}</p>{{if $w.Rule}}<a class="source-jump" href="{{$base}}intents/{{.ID}}.html">{{ws $lang "details"}} →</a>{{end}}{{else}}<p>{{if .Why}}{{shortText .Why}}{{else}}{{.Title}}{{end}}</p>{{end}}
+        {{else}}<p class="muted">{{ws $lang "noDecision"}}</p>{{end}}
+      </section>
+      <section id="proof-source">
+        <div data-special-source></div>
+        <div data-usual-source>
+        {{range $w.Steps}}{{$step:=.}}<div class="proof-line" {{with .Evidence}}data-site="{{index . 0}}"{{end}}><strong>{{sysLabel $lang .Label}}</strong> <span class="skipped">{{ws $lang "skip"}}</span>
+          {{range .Evidence}}{{template "architecture-source" (sourceRef $ $sha .)}} {{end}}
+          {{if .When}}<code>{{.When}}</code>{{end}}
+        </div>{{end}}
+        </div>
+      </section>
+      <section id="proof-tests"><small>{{ws $lang "testsHint"}}</small>
+        <div data-special-tests></div>
+        <div data-usual-tests>{{range firstTests $w.Tests}}<div class="proof-line"><strong>{{.Name}}</strong>{{template "architecture-source" (sourceRef $ $sha .Evidence)}}</div>{{else}}<p class="muted">{{ws $lang "noTests"}}</p>{{end}}</div>
+        {{if gt (len $f.Tests) 4}}<a href="{{$base}}{{flowURL $f.ID}}#flow-details">{{ws .Lang "moreFlow"}} →</a>{{end}}
+      </section>
+      <div class="inspector-foot">
+        {{if $w.Rule}}<a href="{{$base}}behavior.html#{{archAnchor "rule" $w.Rule.ID}}">{{ins $lang $w.Rule.Status}} · {{$w.Rule.ID}}</a>{{else if $f.Partial}}{{ws $lang "partial"}}{{else}}{{ins $lang $f.Origin}}{{end}}
+        {{if not .Flow}}<a href="{{flowURL $f.ID}}#flow-details">{{ws .Lang "showFlow"}} →</a>{{end}}
+      </div>
+    </aside>
+  </div>
+  <footer class="desk-foot">
+    <span aria-hidden="true">&gt;_</span>
+    <code data-command>mainline explain {{shellQuote $f.Name}} --ref {{shortCommit $sha}}</code>
+    <button type="button" data-copy data-label="{{ws $lang "cli"}}" data-done="{{ws $lang "copied"}}" hidden>{{ws $lang "cli"}}</button>
+    <span>{{shortDay .GeneratedAt}} · {{ws $lang "snapshot"}}</span>
+  </footer>
+
+  {{range $i,$n:=$w.Map.Nodes}}
+    <template id="node-{{$i}}"><div><div class="proof-kicker">{{if eq $w.Map.Source "design"}}{{ins $lang "team"}}{{else}}{{ins $lang "inferred"}}{{end}}</div><h2>{{.LocalName $lang}}</h2><p>{{.Description}}</p></div>
+      <div>{{range .Evidence}}<div class="proof-line">{{template "architecture-source" (sourceRef $ $sha .)}}</div>{{else}}{{range .Paths}}<div class="proof-line"><code>{{.}}</code></div>{{end}}{{end}}
+      <a href="{{$base}}architecture.html#{{archAnchor $w.Map.Source .ID}}">{{ws $lang "locate"}} →</a></div>
+    </template>
+  {{end}}
+  {{range $i,$e:=$w.Map.Edges}}
+    <template id="edge-{{$i}}"><div><div class="proof-kicker">{{if and (not .Inferred) (eq $w.Map.Source "design")}}{{ins $lang "team"}}{{else}}{{ins $lang "inferred"}}{{end}}</div><h2>{{.FromNode.LocalName $lang}} → {{.ToNode.LocalName $lang}}</h2><p>{{sysLabel $lang .Label}}</p></div>
+      <div>{{range firstLines .Evidence}}<div class="proof-line">{{template "architecture-source" (sourceRef $ $sha .)}}</div>{{end}}{{if not .Inferred}}<a href="{{$base}}architecture.html#{{if eq $w.Map.Source "design"}}{{designEdgeAnchor .Edge}}{{else}}{{edgeAnchor .Edge}}{{end}}">{{ws $lang "details"}} →</a>{{end}}</div>
+    </template>
+  {{end}}
+  {{range $i,$s:=$w.Steps}}
+    <template id="step-{{$i}}" {{with .Argument}}data-cli="mainline explain {{shellQuote (printf "%s %s" $f.Name .)}} --ref {{shortCommit $sha}}"{{end}}><div><div class="proof-kicker">{{ws $lang "code"}}</div><h2>{{with .Argument}}{{.}} → {{end}}{{sysLabel $lang .Label}}</h2>{{if .When}}<p><code>{{.When}}</code></p>{{end}}<p class="skipped">{{ws $lang "skipStep"}}</p></div>
+      <div>{{range .Evidence}}<div class="proof-line">{{template "architecture-source" (sourceRef $ $sha .)}}</div>{{end}}</div>
+    </template>
+  {{end}}
+  {{range $i,$s:=$f.Outcomes}}
+    <template id="case-{{$i}}" {{with caseCode .Label}}data-cli="mainline explain {{shellQuote .}} --ref {{shortCommit $sha}}"{{end}}><div><div class="proof-kicker">{{ws $lang "documented"}}</div><h2>{{stepKind .Label}} {{caseCode .Label}}</h2><p>{{.Label}}</p>{{with .When}}<code>{{.}}</code>{{end}}</div>
+      <div>{{range .Evidence}}<div class="proof-line">{{template "architecture-source" (sourceRef $ $sha .)}}</div>{{end}}</div>
+      <div>{{range $.Architecture.OutcomeTests $f.ID .Label}}<div class="proof-line"><strong>{{.Name}}</strong>{{template "architecture-source" (sourceRef $ $sha .Evidence)}}</div>{{else}}<p class="muted">{{ws $lang "noTests"}}</p>{{end}}</div>
+    </template>
+  {{end}}
+</section>
+{{end}}
+
+{{define "change-workspace"}}
+{{$v:=.Architecture}}{{$r:=$v.Range}}{{$sha:=$v.Snapshot.Commit}}{{$lang:=.Lang}}
+<section class="record-work" data-records>
+  <header class="desk-head"><h1>{{if $r.PR}}PR #{{$r.PR}} · {{end}}{{ws .Lang "rangeTitle"}}</h1>
+    <span class="muted"><code>{{shortHash $v.Comparison.Commit}}</code> → <code>{{shortHash $sha}}</code> · {{$r.Commits}} {{ws .Lang "nonMerges"}}</span>
+  </header>
+  <div class="desk-grid">
+    <div class="desk-card record-list">
+      <div class="strip-head"><h2>{{ws .Lang "bySource"}}</h2><span>{{ws .Lang "base"}} <code>{{$r.Base}}</code></span></div>
+      {{range $i,$d:=$v.BehaviorChanges}}
+      <a class="record-row" href="#change-{{$i}}" data-row>
+        <span class="row-symbol" aria-hidden="true">{{.Mark}}</span>
+        <span><strong>{{.Name}}</strong><small>{{ws $lang .Kind}}{{with $v.DeltaFlow .}} · {{.Signature}}{{end}}</small></span>
+        <span>{{ins $lang .Status}}</span>
+      </a>
+      {{end}}
+      <a class="record-row" href="#change-structure" data-row>
+        <span class="row-symbol" aria-hidden="true">⑂</span>
+        <span><strong>{{t .Lang "ins.topology"}}</strong><small>{{t .Lang "arch.system"}} · {{t .Lang "arch.design"}} · {{t .Lang "arch.code"}}</small></span>
+        <span>{{if $v.StructuralChange}}{{ws .Lang "updated"}}{{else}}{{ws .Lang "stable"}}{{end}}</span>
+      </a>
+      <div class="strip-head"><h2>{{ws .Lang "summary"}}</h2><span>{{len $v.Changes}}</span></div>
+      {{range $v.Changes}}
+      <a class="record-row" href="intents/{{.ID}}.html"><span class="row-symbol" aria-hidden="true">↗</span><span><strong>{{.Title}}</strong><small>{{.ID}}</small></span><span class="state-tag state-{{.Status}}">{{ws $lang .Status}}</span></a>
+      {{else}}<p>{{t .Lang "ins.no_records"}}</p>{{end}}
+      {{range $i,$g:=.CoverageDetail.Groups}}{{if and $r.PR (eq .PR $r.PR) (eq .Merge $sha)}}
+      <a class="record-caption" href="coverage.html#gap-{{$i}}">{{len .Commits}} {{ws $lang "gaps"}} · {{ws $lang "inReview"}} →</a>
+      {{end}}{{end}}
+    </div>
+    <aside class="desk-card selection-card">
+      {{range $i,$d:=$v.BehaviorChanges}}
+      <article id="change-{{$i}}" tabindex="-1">
+        <span class="state-tag">{{ins $lang .Status}} · {{ws $lang .Kind}}</span>
+        <h2>{{.Name}}</h2>
+        {{if and (eq .Kind "rule") (eq .Status "added")}}<p>{{ws $lang "checkRule"}}</p>{{end}}
+        {{$f:=$v.DeltaFlow .}}{{with $f}}
+          {{if and (eq $d.Kind "flow") (eq $d.Status "added")}}<p><code>{{if .Executable}}{{.Executable}} {{.Name}}{{else}}{{.Signature}}{{end}}</code></p>{{end}}
+          {{with .Summary}}<p>{{.}}</p>{{end}}
+          {{if eq $d.Kind "flow"}}
+            {{range $event:=$v.Changes}}{{if index .FlowSources $f.ID}}
+            <div class="record-head"><a href="intents/{{.ID}}.html"><code>{{.ID}}</code></a><span>{{ws $lang (index .FlowSources $f.ID)}}</span></div>
+            {{end}}{{end}}
+          {{end}}
+        {{end}}
+        {{if .Before}}<h3>− {{t $lang "ins.before"}}</h3>{{range .Before}}<p>{{with .Argument}}{{.}} → {{end}}{{sysLabel $lang .Label}}{{if .When}} <code>{{.When}}</code>{{end}}</p>{{end}}{{end}}
+        {{if .After}}<h3>+ {{t $lang "ins.after"}}</h3>{{range .After}}
+          {{if and $f (eq $d.Kind "flow") (eq $d.Status "added") (not .Evidence) (or (eq .Label $f.Route) (eq .Label $f.Summary))}}{{continue}}{{end}}
+          <div class="proof-line"><strong>{{with .Argument}}{{.}} → {{end}}{{sysLabel $lang .Label}}</strong>
+          {{if .When}}<code>{{.When}}</code>{{end}}{{range .Evidence}}{{template "architecture-source" (sourceRef $ $sha .)}}{{end}}</div>
+        {{end}}{{end}}
+        {{with $v.DeltaFlow .}}<p><a href="{{flowURL .ID}}">{{ws $lang "showFlow"}} · {{.Name}} →</a></p>{{end}}
+        <a href="#{{.Anchor}}">{{ws $lang "details"}} →</a>
+      </article>
+      {{end}}
+      <article id="change-structure" tabindex="-1">
+        <div class="proof-kicker">{{ws $lang "relationships"}}</div>
+        <h2>{{t .Lang "ins.topology"}}</h2>
+        {{if not $v.StructuralChange}}<p>{{t .Lang "ins.stable"}}</p>{{end}}
+        {{range $kind,$diff:=$v.Diff}}
+        <div class="proof-line"><strong>{{if eq $kind "code"}}{{ws $lang "codeStructure"}}{{else}}{{ws $lang $kind}}{{end}}</strong>
+          <code>+ {{len .Added}}　− {{len .Removed}}　± {{len .Updated}}</code>
+        </div>
+        {{end}}
+        <p><a href="architecture.html">{{ws .Lang "fullMap"}} →</a></p>
+      </article>
+    </aside>
+  </div>
+  <footer class="desk-foot"><code>mainline architecture diff --base {{shortCommit $v.Comparison.Commit}} --ref {{shortCommit $sha}}</code><span>{{shortDay .GeneratedAt}} · {{ws $lang "snapshot"}}</span></footer>
+</section>
+{{end}}

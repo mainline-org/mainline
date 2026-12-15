@@ -132,11 +132,17 @@ func newArchitectureCommand() *cobra.Command {
 			}
 			diffs := report.Diff
 			if jsonOutput {
-				outputJSON(map[string]any{"commit": report.Snapshot.Commit, "diff": diffs, "behavior_changes": report.BehaviorChanges, "recorded_changes": report.Changes()})
+				outputJSON(map[string]any{"commit": report.Snapshot.Commit, "diff": diffs, "behavior_changes": report.BehaviorChanges, "recorded_changes": report.Changes(), "range": report.Range})
 				return
 			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "%s → %s\n", short12(report.Comparison.Commit), short12(report.Snapshot.Commit))
+			if r := report.Range; r != nil {
+				if r.PR > 0 {
+					fmt.Fprintf(out, "PR #%d · ", r.PR)
+				}
+				fmt.Fprintf(out, "%s · %d non-merge commits\n", displayArchitectureText(r.Base), r.Commits)
+			}
 			fmt.Fprintln(out, "\nBehavior and interface evidence")
 			if len(report.BehaviorChanges) == 0 {
 				fmt.Fprintln(out, "  No detected flow, state or rule differences")
@@ -176,9 +182,9 @@ func newArchitectureCommand() *cobra.Command {
 	}
 	diff.Flags().StringVar(&base, "base", "HEAD^", "base Git branch or commit")
 	cmd.AddCommand(diff, &cobra.Command{
-		Use:   "flows [id-or-name]",
+		Use:   "flows [id-or-name...]",
 		Short: "Show inferred and team-authored flows with source references",
-		Args:  cobra.MaximumNArgs(1),
+		Args:  cobra.ArbitraryArgs,
 		Run: func(cmd *cobra.Command, args []string) {
 			git, err := readArchitectureRepo()
 			if err != nil {
@@ -190,14 +196,15 @@ func newArchitectureCommand() *cobra.Command {
 				outputError(err)
 				return
 			}
+			name := strings.Join(args, " ")
 			flows := snapshot.Flows[:0]
 			for _, flow := range snapshot.Flows {
-				if len(args) == 0 || args[0] == flow.ID || strings.EqualFold(args[0], flow.Name) {
+				if len(args) == 0 || name == flow.ID || strings.EqualFold(name, flow.Name) || flow.Executable != "" && name == flow.Executable+" "+flow.Name {
 					flows = append(flows, flow)
 				}
 			}
 			if len(args) != 0 && len(flows) == 0 {
-				outputError(domain.NewRecoverableError(domain.ErrInvalidInput, fmt.Sprintf("unknown architecture flow %q", args[0]), "run mainline architecture flows to list flows"))
+				outputError(domain.NewRecoverableError(domain.ErrInvalidInput, fmt.Sprintf("unknown architecture flow %q", name), "run mainline architecture flows to list flows"))
 				return
 			}
 			if jsonOutput {
@@ -220,7 +227,7 @@ func newArchitectureCommand() *cobra.Command {
 	})
 	var limit int
 	evolution := &cobra.Command{
-		Use: "evolution [flow-or-file]", Short: "Trace changes reachable from the selected revision", Args: cobra.MaximumNArgs(1),
+		Use: "evolution [flow-or-file...]", Short: "Trace changes reachable from the selected revision", Args: cobra.ArbitraryArgs,
 		Run: func(cmd *cobra.Command, args []string) {
 			git, err := readArchitectureRepo()
 			if err != nil {
@@ -237,8 +244,8 @@ func newArchitectureCommand() *cobra.Command {
 				return
 			}
 			history := report.History
-			if len(args) == 1 {
-				history = report.Timeline(args[0])
+			if len(args) != 0 {
+				history = report.Timeline(strings.Join(args, " "))
 			}
 			history = history[:min(limit, len(history))]
 			if jsonOutput {
