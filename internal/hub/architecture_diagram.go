@@ -148,6 +148,10 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 		place(node, x, y)
 		rows[column]++
 	}
+	var lanes map[[2]string]int
+	if len(diagram.Groups) == 0 && source == "system" {
+		lanes = diagram.systemLanes(graph, positions)
+	}
 	// The diagram summarizes connectivity. The adjacent relationship list
 	// keeps each operation and its exact source evidence separately.
 	drawn := make(map[[2]string]int)
@@ -186,6 +190,22 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 			x1, x2 = from.X, to.X+diagramNodeWidth+7
 		}
 		y1, y2 := from.Y+diagramNodeHeight/2, to.Y+diagramNodeHeight/2
+		if lane, ok := lanes[key]; ok {
+			// Route above or below the intervening components. Keep the
+			// vertical segments inside the gaps between columns.
+			offset := 19
+			if lane < from.Y {
+				offset = -offset
+			}
+			a, b := x1+17, x2-17
+			diagram.Edges = append(diagram.Edges, diagramEdge{
+				Endpoints: from.Anchor + " " + to.Anchor,
+				Path:      fmt.Sprintf("M%d %d H%d V%d H%d V%d H%d", x1, y1+offset, a, lane, b, y2+offset, x2),
+				Label:     from.Name + " → " + to.Name, Targets: anchor, Anchor: anchor, Changed: added[edge.key()],
+				Caption: diagramEdgeCaption(edge.Label), LabelX: (a + b) / 2, LabelY: lane - 6,
+			})
+			continue
+		}
 		mid := (x1 + x2) / 2
 		obstructed := false
 		if from.Y == to.Y && (from.X-to.X > diagramColumnStride || to.X-from.X > diagramColumnStride) {
@@ -260,6 +280,45 @@ func systemDiagram(graph architectureGraph, source string, limit int, changes ..
 	return diagram
 }
 
+// Center columns and reserve a separate labeled lane for each non-adjacent
+// pair. Count only the visible components, including in a limited preview.
+func (d *architectureDiagram) systemLanes(g architectureGraph, positions map[string]diagramNode) map[[2]string]int {
+	bottom := make(map[int]int)
+	for _, n := range d.Nodes {
+		bottom[n.X] = max(bottom[n.X], n.Y+diagramNodeHeight+14)
+	}
+	lanes := make(map[[2]string]int)
+	top := 0
+	height := d.Height
+	for _, e := range g.Edges {
+		a, b := positions[e.From], positions[e.To]
+		key := [2]string{e.From, e.To}
+		if _, ok := lanes[key]; ok || a.Anchor == "" || b.Anchor == "" || b.X-a.X <= diagramColumnStride {
+			continue
+		}
+		const spacing = 24
+		if a.Y+b.Y+diagramNodeHeight <= (bottom[a.X]+bottom[b.X])/2 {
+			top += spacing
+			lanes[key] = top
+		} else {
+			lanes[key] = -height - 7
+			height += spacing
+		}
+	}
+	for pair, lane := range lanes {
+		if lane < 0 {
+			lanes[pair] = top - lane
+		}
+	}
+	for i, n := range d.Nodes {
+		n.Y += top + (d.Height-bottom[n.X])/2
+		d.Nodes[i] = n
+		positions[g.Nodes[i].ID] = n
+	}
+	d.Height = top + height
+	return lanes
+}
+
 func diagramEdgeNamespace(source string) string {
 	if source == "design" {
 		return "design-relationship"
@@ -269,6 +328,18 @@ func diagramEdgeNamespace(source string) string {
 
 func diagramEdgeCaption(label string) string {
 	switch label {
+	case "calls handler", "calls methods":
+		return "calls"
+	case "constructs":
+		return "creates"
+	case "queries workflow":
+		return "queries"
+	case "starts workflow":
+		return "starts"
+	case "reads workflow result":
+		return "reads"
+	case "creates worker in service process":
+		return "creates worker"
 	case "initializes service client":
 		return "initializes"
 	case "connects to Temporal":

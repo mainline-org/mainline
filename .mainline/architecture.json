@@ -3,12 +3,14 @@
     {
       "id": "cli",
       "name": "Mainline CLI",
+      "labels": {"zh": "命令入口"},
       "description": "Entry points for synchronization, explicit pinning, and Hub exports.",
       "paths": ["internal/cli"]
     },
     {
       "id": "sync",
       "name": "Sync and pin",
+      "labels": {"zh": "同步引擎"},
       "description": "Fetches team state, matches sealed intents to merged commits, and rebuilds the view after a successful automatic pin.",
       "paths": ["internal/engine/sync.go", "internal/engine/merge.go"],
       "intent": "int_dee8ff6f"
@@ -16,20 +18,30 @@
     {
       "id": "git-notes",
       "name": "Git notes",
+      "labels": {"zh": "提交关联"},
       "description": "Store the links between commits and intents.",
       "paths": ["internal/gitops"]
     },
     {
       "id": "view",
       "name": "Local synced view",
+      "labels": {"zh": "本地视图"},
       "description": "Carries the reconstructed intent state, including links to merged commits.",
       "paths": ["internal/storage"]
     },
     {
       "id": "hub",
       "name": "Mainline Hub",
+      "labels": {"zh": "浏览页面"},
       "description": "Exports the synced view as a browsable static site.",
       "paths": ["internal/hub"]
+    },
+    {
+      "id": "context",
+      "name": "Agent context",
+      "labels": {"zh": "开发上下文"},
+      "description": "Retrieves relevant decisions and inherited constraints for an agent working on a change.",
+      "paths": ["internal/engine/context_retrieval.go"]
     }
   ],
   "relationships": [
@@ -64,6 +76,16 @@
       "id": "refresh-after-pin",
       "name": "Refresh the synced view after a successful automatic pin.",
       "why": "New commit links change proposed intents to merged. Rebuilding before computing the proposed count and conflicts keeps both consistent.",
+      "guide": {
+        "zh": {
+          "question": "同步为什么要刷新两次？",
+          "changed": "第一次重建时，新提交还没有关联。Pin 写入关联后要再读一次，否则已合并的变更可能仍被算作待审。",
+          "no-change": "Pin 成功但没有新增关联。第一次重建的视图仍然有效，因此跳过第二次刷新。",
+          "disabled": "关闭自动关联后，首次重建照常进行。Pin 和第二次刷新都会跳过。",
+          "without-repeat": "如果 Pin 已写入新关联，移除第二次刷新可能使待审数量和冲突检查仍使用旧状态。",
+          "steps": ["命令进入引擎", "用现有关联重建视图", "尝试关联提交", "重建视图，更新待审状态"]
+        }
+      },
       "flow": "internal/cli:cli:sync",
       "intent": "int_dee8ff6f",
       "check": {

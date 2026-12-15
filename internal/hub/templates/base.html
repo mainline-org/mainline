@@ -6,22 +6,42 @@
 <title>{{.Title}} · Mainline Hub</title>
 <link rel="stylesheet" href="{{.RootPath}}assets/style.css">
 </head>
-<body data-language-root="{{.LangRoot}}">
+<body class="{{if .Architecture}}hub-canvas{{end}}" data-language-root="{{.LangRoot}}">
 <header class="topbar">
-  <div>
-    <div class="brand">Mainline Hub</div>
-    <div class="meta">{{t .Lang "header.tagline"}}</div>
+  <div class="brand-group">
+    <a class="brand" href="{{.LangRoot}}index.html">Mainline Hub</a>
+    {{if .Architecture}}<span class="repo-name">{{.Architecture.Repository}}</span>{{else}}<div class="meta">{{t .Lang "header.tagline"}}</div>{{end}}
   </div>
   <div class="topbar-right">
     <div class="search-wrapper">
+      <svg aria-hidden="true" class="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5"/></svg><kbd aria-hidden="true">/</kbd>
       <input type="search" id="hub-search" placeholder="{{t .Lang "search.placeholder"}}" autocomplete="off" aria-label="{{t .Lang "search.placeholder"}}" aria-controls="hub-search-results" aria-expanded="false">
       <div id="hub-search-results" aria-live="polite" class="search-results" style="display:none"></div>
     </div>
-    <span class="meta build-meta">{{t .Lang "header.main_at"}}: <code>{{shortCommit .MainHead}}</code> · {{t .Lang "header.generated"}} {{timeAgo .GeneratedAt}}</span>
+    {{if .Architecture}}<span class="snapshot-badge" title="{{.Architecture.Snapshot.Commit}}">
+    <svg class="mini" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="19" r="3"/><path d="M6 8v8M18 9c0 7-12 2-12 7"/></svg>
+    {{if eq .NavActive "coverage"}}{{.MainBranch}} <code>{{shortHash .MainHead}}</code>{{else}}{{if not (hasPrefix .Architecture.Snapshot.Commit .Architecture.Ref)}}<span>{{.Architecture.Ref}}</span>{{end}} <code>{{shortHash .Architecture.Snapshot.Commit}}</code>{{end}}</span>
+    {{else}}<span class="meta build-meta">{{t .Lang "header.main_at"}}: <code>{{shortCommit .MainHead}}</code> · {{t .Lang "header.generated"}} {{timeAgo .GeneratedAt}}</span>{{end}}
     <a class="lang-toggle" href="{{.OtherLangPath}}" aria-label="{{t .Lang "toggle.aria"}}">{{.OtherLangLabel}}</a>
   </div>
 </header>
+{{if .Architecture}}
+<div class="taskbar">
+<nav class="tasks" aria-label="{{ws .Lang "tasks"}}">
+  <a href="{{.LangRoot}}index.html" {{if and (ne .NavActive "evolution") (ne .NavActive "coverage") (or (eq .NavActive "index") (eq .NavActive "flows") (eq .NavActive "architecture") (eq .NavActive "behavior"))}}aria-current="page"{{end}}><svg class="mini" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="2" width="7" height="6" rx="1.5"/><rect x="15" y="16" width="7" height="6" rx="1.5"/><path d="M5 8v9q0 2 2 2h8 M9 5h8q2 0 2 2v5"/></svg>{{ws .Lang "systems"}}</a>
+  <a href="{{.LangRoot}}evolution.html" {{if eq .NavActive "evolution"}}aria-current="page"{{end}}><svg aria-hidden="true" class="mini" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M6 8v12m-3-3 3 3 3-3m9-1V4m-3 3 3-3 3 3"/></svg>{{ws .Lang "changes"}}</a>
+  <a href="{{.LangRoot}}coverage.html" {{if eq .NavActive "coverage"}}aria-current="page"{{end}}><svg aria-hidden="true" class="mini" viewBox="0 0 24 24"><path d="m2 6 2 2 4-5M12 6h9M2 16l2 2 4-5m4 3h9"/></svg>{{ws .Lang "review"}}</a>
+</nav>
+<details class="all-pages" data-popover>
+  <summary>{{ws .Lang "more"}} <span aria-hidden="true">⌄</span></summary>
+  {{template "tool-menu" .}}
+</details>
+</div>
+{{end}}
 <div class="layout">
+  {{if not .Architecture}}{{template "tool-menu" .}}{{end}}
+  <main class="content">{{end}}
+{{define "tool-menu"}}
   <nav class="sidebar">
     <a href="{{.LangRoot}}index.html"    class="{{if eq .NavActive "index"}}active{{end}}">{{t .Lang "nav.dashboard"}}</a>
     {{if .Architecture}}
@@ -49,13 +69,12 @@
       <div><span>drafts</span>current worktree{{if .Source.IncludesSiblingWorktreeDraftList}} + sibling list{{end}}</div>
     </div>
     {{end}}
-  </nav>
-  <main class="content">{{end}}
+  </nav>{{end}}
 
 {{define "footer"}}  </main>
 </div>
 <script src="{{.RootPath}}data/search_index.js"></script>
 <script src="{{.RootPath}}assets/search.js"></script>
-{{if .Architecture}}<script src="{{.RootPath}}assets/architecture.js"></script>{{end}}
+{{if .Architecture}}<script src="{{.RootPath}}assets/architecture.js"></script><script src="{{.RootPath}}assets/workspace.js"></script>{{end}}
 </body>
 </html>{{end}}

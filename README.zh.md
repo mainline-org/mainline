@@ -171,8 +171,11 @@ mainline architecture diff --base origin/main
 mainline hub open
 ```
 
-从 Hub 首页的系统图进入业务流程，查看分支条件、源码和相关测试。也可以搜索函数、
-文件或错误码，追溯设计决策，比较两个提交的行为变化。
+在 Hub 按 `/` 搜索命令、文件、函数、错误码或已收录的 PR。点选连线或执行分支，
+就能查看源码、决策和相关测试。在 Mainline 自己的仓库里，可以试试
+`mainline explain sync --scenario no-change`，看没有新增关联时为什么跳过第二次刷新。
+在「变更对比」查看两个版本的差异，在「记录核查」按合并提交查看遗漏。
+给 `mainline hub open` 或 `mainline gaps` 加上 `--github`，可通过 `gh` 核对 PR 证据。
 [架构视图说明](./docs/reference.zh.md#hub-架构视图)介绍了自动识别范围和团队设计检查。
 
 <img width="1600" alt="Mainline Hub 展示一条 sealed engineering intent" src="https://github.com/user-attachments/assets/71bd98d0-64db-4f41-86eb-342dbafbdfc3" />

@@ -519,6 +519,21 @@ type LogEntry struct {
 	Date    string
 }
 
+// MergePullNumber recognizes GitHub's default merge subject. Callers
+// separately verify both parents before attributing changes to a PR.
+func MergePullNumber(subject string) int {
+	rest, ok := strings.CutPrefix(subject, "Merge pull request #")
+	num, _, from := strings.Cut(rest, " from ")
+	if !ok || !from {
+		return 0
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil || n <= 0 || strconv.Itoa(n) != num {
+		return 0
+	}
+	return n
+}
+
 // LogWindowEntry is the per-commit summary returned by LogWindow. Adds
 // Author on top of LogEntry so coverage / status surfaces can show
 // "who made this commit" without a second log invocation.

@@ -38,6 +38,7 @@ type ExportOptions struct {
 	// Echoed into HubCoverageDetail.WindowSize so the page can show
 	// "last N commits on main" honestly.
 	CoverageWindow int
+	RecordReview   domain.RecordReview
 }
 
 // ExportResult summarises what landed on disk. Returned to the CLI
@@ -91,11 +92,13 @@ func Export(store *storage.Store, opts ExportOptions) (*ExportResult, error) {
 			model.Architecture.Repository = filepath.Base(filepath.Dir(common))
 		}
 	}
+	model.CoverageDetail.RecordReview = opts.RecordReview
 	if len(opts.CoverageRows) > 0 {
 		model.TeamHealth.Coverage = BuildCoverageSummary(opts.CoverageRows)
 		model.CoverageDetail = HubCoverageDetail{
-			WindowSize: opts.CoverageWindow,
-			Commits:    coverageCommitsFromInput(opts.CoverageRows),
+			WindowSize:   opts.CoverageWindow,
+			RecordReview: opts.RecordReview,
+			Commits:      coverageCommitsFromInput(opts.CoverageRows),
 		}
 		// Re-run health-level since coverage availability flipped.
 		model.TeamHealth.populateHealthLevel()
@@ -898,7 +901,10 @@ func writeSite(dir string, m *HubModel) error {
 	if err := writeExportExtras(dir, m); err != nil {
 		return err
 	}
-	if err := writeAsset(dir, "assets/style.css", embeddedCSS); err != nil {
+	if err := writeAsset(dir, "assets/workspace.js", embeddedWorkspaceJS); err != nil {
+		return err
+	}
+	if err := writeAsset(dir, "assets/style.css", embeddedCSS+"\n"+embeddedWorkspaceCSS); err != nil {
 		return err
 	}
 	if err := writeAsset(dir, "assets/architecture.js", embeddedArchitectureJS); err != nil {
@@ -927,21 +933,40 @@ func writeAsset(dir, rel, body string) error {
 
 // searchEntry is one item in the client-side search index.
 type searchEntry struct {
-	Type  string `json:"type"`
-	Title string `json:"title"`
-	URL   string `json:"url"`
-	Text  string `json:"text"`
+	Type    string            `json:"type"`
+	Title   string            `json:"title"`
+	URL     string            `json:"url"`
+	Text    string            `json:"text"`
+	Aliases []string          `json:"aliases,omitempty"`
+	Targets map[string]string `json:"targets,omitempty"`
+}
+
+func pullSearch(pr int, text, url string) searchEntry {
+	return searchEntry{Type: "pull", Title: fmt.Sprintf("PR #%d", pr), Aliases: []string{fmt.Sprintf("#%d", pr), fmt.Sprintf("PR %d", pr)}, Text: text, URL: url}
 }
 
 func writeSearchIndex(dir string, m *HubModel) error {
 	var entries []searchEntry
 	if m.Architecture != nil {
 		entries = append(entries, architectureSearch(m.Architecture)...)
+		if r := m.Architecture.Range; r != nil && r.PR > 0 {
+			entries = append(entries, pullSearch(r.PR, r.Base+" "+m.Architecture.Snapshot.Commit, "evolution.html"))
+		}
+	}
+	for i, g := range m.CoverageDetail.Groups {
+		if g.PR > 0 {
+			entries = append(entries, pullSearch(g.PR, strings.Join(g.Commits, " ")+" "+g.Mentioned+" "+strings.Join(g.Related, " "), fmt.Sprintf("coverage.html#gap-%d", i)))
+		}
+	}
+	for i, p := range m.CoverageDetail.Proposals {
+		if p.PR > 0 {
+			entries = append(entries, pullSearch(p.PR, p.IntentID+" "+p.CodeCommit, fmt.Sprintf("coverage.html#proposal-%d", i)))
+		}
 	}
 	for _, in := range m.Intents {
 		text := in.searchText() + " " + in.Status
 		entries = append(entries, searchEntry{
-			Type: "intent", Title: in.Title, URL: "intents/" + in.ID + ".html", Text: text,
+			Type: "intent", Title: in.Title, URL: "intents/" + in.ID + ".html", Text: text, Aliases: []string{in.ID},
 		})
 	}
 	for _, f := range m.FileIndex {

@@ -301,6 +301,7 @@ type HubCoverageSummary struct {
 // engine→hub bridge in export.go. Order is newest-first to match the
 // rest of the Hub UI.
 type HubCoverageDetail struct {
+	domain.RecordReview
 	WindowSize int                 `json:"window_size"`
 	Commits    []HubCoverageCommit `json:"commits,omitempty"`
 }

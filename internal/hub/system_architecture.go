@@ -19,9 +19,10 @@ const (
 // systemScan finds source-level framework roles. A discovered integration
 // is a code observation, not an assertion about a live deployment.
 type systemScan struct {
-	parsed        map[string]bool
-	factories     map[string]string
-	commands      []commandEntry
+	parsed    map[string]bool
+	factories map[string]string
+	commandIndex
+	goRoles
 	statuses      []statusPair
 	constants     map[string]string
 	tests         map[string][]testReferences
@@ -37,10 +38,12 @@ type systemScan struct {
 
 func newSystemScan() *systemScan {
 	return &systemScan{
-		constants: make(map[string]string),
-		parsed:    make(map[string]bool),
-		factories: make(map[string]string),
-		tests:     make(map[string][]testReferences), errorCodes: make(map[string][]codeSite),
+		commandIndex: newCommandIndex(),
+		goRoles:      goRoles{packages: make(map[string]string), fields: make(map[string]goType)},
+		constants:    make(map[string]string),
+		parsed:       make(map[string]bool),
+		factories:    make(map[string]string),
+		tests:        make(map[string][]testReferences), errorCodes: make(map[string][]codeSite),
 		errorReturns: make(map[string][]codeSite),
 		nodes:        make(map[string]architectureNode), edges: make(map[[3]string]architectureEdge),
 		constructors: make(map[string]string), functions: make(map[string]string),
@@ -104,6 +107,7 @@ func (s *systemScan) scan(filename string, body []byte) {
 	}
 
 	s.scanEntries(dir, file, aliases, fset, evidence)
+	s.goFile(dir, file, aliases)
 	clientFields := temporalClientFields(file, aliases)
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -114,6 +118,14 @@ func (s *systemScan) scan(filename string, body []byte) {
 			s.functions[dir+":workflow:"+fn.Name.Name] = evidence(fn.Pos())
 		}
 		receiver, receiverType := methodReceiver(fn)
+		params := map[string]goType{}
+		for _, param := range fn.Type.Params.List {
+			if typ := s.localType(param.Type, aliases); typ.dir != "" {
+				for _, id := range param.Names {
+					params[id.Name] = typ
+				}
+			}
+		}
 		facts := newFlowFunction(fn, evidence)
 		facts.receiverType = receiverType
 		s.observeBehavior(dir, fn, &facts, receiver, fset, evidence)
@@ -161,6 +173,7 @@ func (s *systemScan) scan(filename string, body []byte) {
 			case *ast.CompositeLit:
 				facts.observeCommand(n, evidence)
 			case *ast.CallExpr:
+				s.goCallSite(dir, n, aliases, params, evidence)
 				facts.observeCall(n, aliases, evidence)
 				sel, ok := n.Fun.(*ast.SelectorExpr)
 				if !ok {

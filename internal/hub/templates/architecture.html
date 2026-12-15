@@ -64,13 +64,13 @@
   <details class="architecture-component" id="{{archAnchor "flow" .ID}}">
     <summary><strong>{{.Name}}</strong> <code>{{.Signature}}</code></summary>
     <p><a href="{{flowURL .ID}}">{{t $.Lang "ins.open"}} →</a></p>
-    <ol class="architecture-flow">
+    {{if .Branches}}<ul class="architecture-flow">{{else}}<ol class="architecture-flow">{{end}}
       {{range .Steps}}
-      <li>{{sysLabel $.Lang .Label}} {{if .When}}<code>{{.When}}</code>{{end}}
+      <li>{{with .Argument}}<code>{{.}}</code> → {{end}}{{sysLabel $.Lang .Label}} {{if .When}}<code>{{.When}}</code>{{end}}
         <ul>{{range .Evidence}}<li>{{template "architecture-source" (sourceRef $ $.Architecture.Snapshot.Commit .)}}</li>{{end}}</ul>
       </li>
       {{end}}
-    </ol>
+    {{if .Branches}}</ul>{{else}}</ol>{{end}}
   </details>
   {{end}}
 </section>

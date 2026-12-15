@@ -115,7 +115,7 @@ var statusCmd = &cobra.Command{
 					for _, uc := range c.Uncovered {
 						fmt.Printf("    %s  %s\n", shortHash(uc.Commit), truncate(uc.Subject, 60))
 					}
-					fmt.Println("\n  Run `mainline gaps` for details + rescue options.")
+					fmt.Println("\n  Run `mainline gaps` to review related records by source.")
 				}
 			}
 

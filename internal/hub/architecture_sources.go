@@ -63,6 +63,10 @@ func populateArchitectureSources(git *gitops.Git, view *architectureView, snapsh
 	origin, _ := git.Run("remote", "get-url", "origin")
 	remote, prefix := architectureRemote(origin)
 	view.sources = make(map[string]architectureSource)
+	batch, _ := git.OpenCatFileBatch()
+	if batch != nil {
+		defer batch.Close()
+	}
 	for _, snapshot := range snapshots {
 		fileCache := make(map[string][]string)
 		onOrigin := false
@@ -87,8 +91,11 @@ func populateArchitectureSources(git *gitops.Git, view *architectureView, snapsh
 			} else if line > 0 {
 				lines, cached := fileCache[file]
 				if !cached {
-					body, err := git.Run("show", snapshot.Commit+":"+file)
-					if err == nil {
+					if batch != nil {
+						if body, err := batch.Read(snapshot.tracked[file]); err == nil {
+							lines = strings.Split(string(body), "\n")
+						}
+					} else if body, err := git.Run("show", snapshot.Commit+":"+file); err == nil {
 						lines = strings.Split(body, "\n")
 					}
 					fileCache[file] = lines
@@ -115,6 +122,11 @@ func architectureReferences(snapshot architectureSnapshot) []string {
 		}
 	}
 	for _, edge := range snapshot.System.Edges {
+		for _, ref := range edge.Evidence {
+			refs[ref] = true
+		}
+	}
+	for _, edge := range snapshot.Design.Edges {
 		for _, ref := range edge.Evidence {
 			refs[ref] = true
 		}

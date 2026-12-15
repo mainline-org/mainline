@@ -1,9 +1,15 @@
 {{define "index"}}{{template "header" .}}
 {{if .Architecture}}
+{{if .Workspace}}
+{{template "workspace" .}}
+<details class="more-content" id="all-flows">
+<summary>{{ws .Lang "all"}} <span>{{len .Architecture.Snapshot.Flows}}</span></summary>
+{{else}}
 <header class="explore-heading">
   <div><p class="eyebrow">{{t .Lang "ins.map"}}</p><h1>{{with .Architecture.Repository}}{{.}}{{else}}Mainline{{end}}</h1></div>
   <span class="revision">{{t .Lang "ins.verified_revision"}} <code>{{shortCommit .Architecture.Snapshot.Commit}}</code></span>
 </header>
+{{end}}
 <section class="system-overview" aria-labelledby="system-overview-title">
   <header class="system-heading">
     <h2 id="system-overview-title">{{if eq .SystemDiagramSource "design"}}{{t .Lang "arch.design"}}{{else if eq .SystemDiagramSource "code"}}{{t .Lang "arch.code"}}{{else}}{{t .Lang "arch.system"}}{{end}}</h2>
@@ -30,6 +36,7 @@
     </ul>
   </section>
 </section>
+{{if .Workspace}}</details>{{end}}
 {{else}}
 <section class="hero">
   <div>
@@ -41,6 +48,7 @@
 
 {{end}}
 
+{{if .Workspace}}<details class="more-content" id="dashboard"><summary>{{ws .Lang "activity"}}</summary>{{end}}
 <div class="dashboard-grid">
 <div class="dashboard-main">
 
@@ -217,4 +225,5 @@
   {{end}}
 </aside>
 </div><!-- end dashboard-grid -->
+{{if .Workspace}}</details>{{end}}
 {{template "footer" .}}{{end}}

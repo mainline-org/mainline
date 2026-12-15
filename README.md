@@ -193,10 +193,14 @@ mainline architecture diff --base origin/main
 mainline hub open
 ```
 
-Open Hub to explore a system map, follow an entry point to its branches and
-tests, or compare behavior across commits. Search for a function, file, or
-error code to find related decisions. The [architecture reference](./docs/reference.md#architecture-in-hub)
-explains what Mainline infers and how teams can check a design against code.
+In Hub, press `/` to find a command, file, symbol, error code or indexed PR.
+Select a connection or a branch to inspect its source, decisions and related
+tests. In Mainline's own checkout, try `mainline explain sync --scenario no-change`
+to see why the second refresh is skipped. Open **Compare changes** for a diff
+or **Review records** to inspect missing records by merge. Add `--github` to
+`mainline hub open` or `mainline gaps` to check PR evidence with `gh`.
+See the [architecture reference](./docs/reference.md#architecture-in-hub)
+for inference limits and versioned team rules.
 
 <img width="1600" alt="Mainline Hub showing a sealed engineering intent" src="https://github.com/user-attachments/assets/2c740a17-019f-4f16-bd8a-e812d8a78f32" />
 

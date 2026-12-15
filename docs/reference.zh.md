@@ -398,7 +398,8 @@ Intent inspection 三层：
 | `mainline status --actionable` | 显示当前最该处理的事项、原因、风险和下一步命令。 |
 | `mainline log` | 查看 intent history、作者、时间和 check 状态。 |
 | `mainline show <id>` | 查看 decisions、fingerprint、references 和 explicit signals。 |
-| `mainline gaps` | 列出 `main` 上没有 intent coverage 的 commits。 |
+| `mainline gaps [--github]` | 按合并提交分组查看 `main` 上缺少直接关联的提交。 |
+| `mainline doctor --proposals [--github]` | 检查较早的提案，核对是否有同一头提交的开放 PR。 |
 
 Reviewer / maintainer 额外命令：
 
@@ -718,7 +719,9 @@ Temporal Signal、接收方连接起来，每一步可打开对应提交的源�
 
 ```sh
 mainline architecture flows
+mainline architecture flows "hub export"
 mainline explain sync
+mainline explain sync --scenario no-change
 mainline explain internal/engine/sync.go --ref HEAD --full
 mainline architecture behavior --ref HEAD
 mainline architecture evolution sync --limit 5
@@ -731,17 +734,36 @@ mainline architecture diff --base HEAD^ --ref HEAD --json
 `proposed` 和 `merged` 等状态来自当前同步视图。Hub 依次尝试与同步主线的共同祖先、
 关联 intent 的基线和第一父提交。评审时可明确指定基线。
 
-在 Go 模块中，Mainline 识别 Encore 接口、部分 Temporal 操作，以及处理函数调用
-唯一同名方法的 Cobra 命令。接口注释中的错误码可关联同名字符串。映射到唯一错误返回点时，
+在 Mainline 的仓库中，`sync`、`Service.Sync` 和 `internal/engine/sync.go` 能定位到同一条规则。
+同步后可用 `mainline context --query "Service.Sync" --json` 查看 Agent 拿到的上下文。
+精确关联的决策优先于仅涉及同一文件的记录。关系图用实线表示团队设计，用虚线表示源码推断，点选连线可查看依据。
+
+如果规则匹配两次调用，中间的操作有开关，第二次调用还取决于返回的数量是否大于零，
+页面会提供条件推演。`changed`、`no-change`、`disabled` 分别对应有新增、无新增和关闭开关。
+`without-repeat` 展示移除重复调用的影响。推演不会执行代码或改变规则状态。
+用 `mainline explain <flow> --json` 查看该流程支持的情形。
+
+在 Go 模块中，Mainline 识别 Encore 接口、部分 Temporal 操作、直接注册的 Cobra 命令和可定位的处理函数，
+能跟踪部分类型明确的调用，识别 SQL、Git 和 HTTP 适配器。像 `seal` 这样的命令可有多个处理分支。
+接口注释中的错误码可关联同名字符串。映射到唯一错误返回点时，
 可继续查看触发条件。状态推断覆盖以指针是否为空区分两种状态、且有相应写入的代码。
 对于返回 `PENDING` 的查询，接口文档和同一结果类型的 `Status` 初始化值共同支持时，
 也会展示可能的后续状态。静态识别无法还原所有执行路径，没有匹配时仍需核对代码。
+
+#### 记录核查
+
+核查页按 Git 合并关系归组。同一 PR 的其他提交有关联记录时，提供该记录供参考，直接覆盖率保持原口径。
+`gaps`、`doctor --proposals`、`hub open` 和 `hub export` 可加 `--github`，
+通过已登录的 `gh` 只读核查 github.com。头提交完全匹配才标注开放 PR 或草稿。
+核对合并来源和机器人报告后才标注外部 PR 导入失败。证据不足时保留未知状态。
+离线阅读时使用全局参数 `--no-sync` 并省略 `--github`。
 
 #### 维护流程与规则
 
 在 `.mainline/architecture.json` 的 `components` 和 `relationships` 旁添加可选数组。
 团队流程使用独立 ID。要引用推断的流程，可从 `mainline architecture flows --json`
-复制 ID。下面的示例检查 Mainline 自身的调用顺序。
+复制 ID。组件的 `labels` 和规则的 `guide` 支持按语言填写，例如 `zh`，
+可参考 [Mainline 的团队设计](../.mainline/architecture.json)。下面的示例检查 Mainline 自身的调用顺序。
 
 ```json
 {

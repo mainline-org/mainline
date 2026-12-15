@@ -441,7 +441,8 @@ Core human set:
 | `mainline status --actionable` | Show top actionable items with why, risk, and next command. |
 | `mainline log` | Show intent history with author, time, and check state. |
 | `mainline show <id>` | Show intent detail, decisions, fingerprint, references, and explicit signals. |
-| `mainline gaps` | List uncovered commits on `main` with rescue options. |
+| `mainline gaps [--github]` | Group uncovered commits on `main` by merge and inspect the evidence. |
+| `mainline doctor --proposals [--github]` | Inspect older proposals and check for an open PR with the same head. |
 
 Reviewer and maintainer extras:
 
@@ -819,7 +820,9 @@ Test links point to references in code. Check CI for test results.
 
 ```sh
 mainline architecture flows
+mainline architecture flows "hub export"
 mainline explain sync
+mainline explain sync --scenario no-change
 mainline explain internal/engine/sync.go --ref HEAD --full
 mainline architecture behavior --ref HEAD
 mainline architecture evolution sync --limit 5
@@ -834,9 +837,24 @@ Review labels such as `proposed` and `merged` reflect the current synced view.
 The Hub chooses a comparison base from the merge base with synced main, the
 matching intent's base, or the first parent. Select an explicit base for review.
 
+In Mainline's checkout, `sync`, `Service.Sync` and `internal/engine/sync.go`
+lead to the same checked rule. After syncing, try
+`mainline context --query "Service.Sync" --json` for the agent view.
+Exact links to recorded decisions
+take precedence over a shared file. The map distinguishes team design (solid)
+from source inference (dashed). Select a link for its evidence.
+
+The scenario picker appears for a matched rule with two calls around a
+guarded operation and a positive result count. `changed`, `no-change` and
+`disabled` project which calls remain. `without-repeat` shows the effect of
+removing the repeated call. Projections never execute code or change a rule.
+Use `mainline explain <flow> --json` to discover available scenarios.
+
 Within a Go module, Mainline recognizes Encore directives, selected Temporal
-operations, and Cobra handlers that call a uniquely resolved same-named
-method. A matching string can connect an API comment to a branch. A unique
+operations, literal Cobra registrations, and calls to identifiable handlers.
+It can follow typed calls and identify SQL, Git and HTTP adapters. A command
+such as `seal` can have alternative handlers. A matching string can connect
+an API comment to a branch. A unique
 error return can connect a mapping to its cause. State inference covers
 two-value status functions with a nil check and a matching pointer assignment.
 It also shows possible outcomes of a pending read when the endpoint documents
@@ -844,12 +862,24 @@ them and the same result type has matching `Status` initializers.
 These patterns do not reconstruct all execution paths. A missing match leaves
 the behavior unknown.
 
+#### Review records
+
+The review page groups commits by Git ancestry. A record on another commit
+in the same PR provides context and leaves direct coverage unchanged.
+`gaps`, `doctor --proposals`, `hub open` and `hub export` accept `--github`
+for read-only lookups through authenticated `gh` on github.com. An exact PR
+head can confirm an open draft. Import failures require a matching merged
+fork PR and a bot report. Missing or incomplete evidence leaves the state
+unknown. For offline reading, omit `--github` and use the global `--no-sync`.
+
 #### Versioned flows and rules
 
 Add optional arrays alongside `components` and `relationships` in
 `.mainline/architecture.json`. Pick distinct IDs for team flows and reference
 inferred flows by the ID from `mainline architecture flows --json`. This example
-checks the order of two calls in Mainline itself.
+checks the order of two calls in Mainline itself. Optional component
+`labels` and rule `guide` entries use language keys such as `zh`. See
+[Mainline's own design](../.mainline/architecture.json) for a working example.
 
 ```json
 {
